@@ -32,6 +32,38 @@ export async function stepImport(id: string) {
   return attempt(async () => ({ import: await gcam.stepImport(supabase, id) }));
 }
 
+/**
+ * ②' 백그라운드로 끝까지 (D038). 업로드 직후 한 번 부른다. 바로 알 수 있는 실패(쪽 수 한도 등)만 여기서 돌려주고,
+ * 읽기·묶기는 응답을 보낸 뒤 서버가 한다. 학생은 창을 닫아도 된다.
+ */
+export async function runImportInBackground(id: string) {
+  const { supabase } = await requireUser();
+  const r = await attempt(async () => {
+    await gcam.checkImportFile(supabase, id);
+    return { import: await gcam.getBrief(supabase, id) };
+  });
+  if (r.ok) after(() => gcam.runImport(supabase, id));
+  return r;
+}
+
+/** 진행 칩이 부른다: 지금 상태를 알려 주고, 일꾼이 멈춰 있으면(2분 넘게 진행 없음) 다시 돌린다 (D038) */
+export async function pollImport(id: string) {
+  const { supabase } = await requireUser();
+  const r = await attempt(async () => ({ import: await gcam.getBrief(supabase, id) }));
+  if (r.ok && gcam.isStale(r.import)) {
+    // 다시 돌리기 전에 updated_at 을 지금으로: 4초마다 오는 다음 확인이 일꾼을 또 만들지 않게
+    await supabase.from("imports").update({ status: "reading" }).eq("id", id).eq("status", "reading");
+    after(() => gcam.runImport(supabase, id));
+  }
+  return r;
+}
+
+/** 아직 저장하지 않은 가장 최근 가져오기 (모달을 다시 열 때 · 다른 탭·기기에서도 이어서) */
+export async function getActiveImport() {
+  const { supabase } = await requireUser();
+  return attempt(async () => ({ import: await gcam.activeImport(supabase) }));
+}
+
 /** 진행 중이던 가져오기를 다시 열 때 (새로고침 등) */
 export async function getImport(id: string) {
   const { supabase } = await requireUser();

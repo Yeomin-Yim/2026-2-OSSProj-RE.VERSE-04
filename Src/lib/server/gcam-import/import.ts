@@ -28,9 +28,27 @@ export interface ImportView {
   draft: Draft | null;
   /** 노트 본문 미리보기용. noteText(units, note.unit_ids) */
   units: GcamUnit[];
+  /** 마지막으로 진행된 때. 백그라운드 일꾼이 멈췄는지 판단한다 (D038) */
+  updated_at: string;
 }
 
-const VIEW_COLUMNS = "id, file_name, status, page_count, pages_done, draft, units";
+const VIEW_COLUMNS = "id, file_name, status, page_count, pages_done, draft, units, updated_at";
+
+/** 진행 칩용 가벼운 모양 (units·draft 는 크니까 빼고) */
+export interface ImportBrief {
+  id: string;
+  file_name: string;
+  status: ImportStatus;
+  page_count: number | null;
+  pages_done: number;
+  updated_at: string;
+}
+const BRIEF_COLUMNS = "id, file_name, status, page_count, pages_done, updated_at";
+
+/** 백그라운드 한 번에 쓰는 시간. 함수 한도(300초) 안에서 끝내고, 남은 일은 다음 kick 이 잇는다 */
+const RUN_BUDGET_MS = 250_000;
+
+export { isImportStale as isStale } from "@/lib/core/index.ts";
 
 /** 가져오기 한 건을 만들고, 브라우저가 PDF를 직접 올릴 주소를 돌려준다 (서버 액션 본문 한도 1MB를 피한다). */
 export async function startImport(db: Db, userId: string, fileName: string) {
@@ -41,6 +59,58 @@ export async function startImport(db: Db, userId: string, fileName: string) {
   const { data, error: urlError } = await db.storage.from(BUCKET).createSignedUploadUrl(path);
   if (urlError) throw new Error(urlError.message);
   return { id, uploadUrl: data.signedUrl };
+}
+
+/** 내 가져오기 중 아직 저장하지 않은 가장 최근 한 건 (진행 칩 · 이어서 열기). 7일이 지난 것은 잊는다 */
+export async function activeImport(db: Db): Promise<ImportBrief | null> {
+  const since = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
+  const { data, error } = await db
+    .from("imports")
+    .select(BRIEF_COLUMNS)
+    .in("status", ["reading", "ready"])
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data as ImportBrief | null) ?? null;
+}
+
+export async function getBrief(db: Db, id: string): Promise<ImportBrief> {
+  const { data, error } = await db.from("imports").select(BRIEF_COLUMNS).eq("id", id).single();
+  if (error) throw new Error(error.message);
+  return data as ImportBrief;
+}
+
+/** 시작 전에 바로 알 수 있는 실패(쪽 수 한도·PDF 아님)를 확인한다. 학생에게 그 자리에서 알려 주기 위해 */
+export async function checkImportFile(db: Db, id: string) {
+  const { data: row, error } = await db.from("imports").select("file_path, page_count").eq("id", id).single();
+  if (error) throw new Error(error.message);
+  if (row.page_count) return;
+  const pdf = await download(db, row.file_path);
+  let total: number;
+  try { total = await pageCount(pdf); } catch { throw new Error("PDF를 열 수 없어요. '거캐머의 하루'에서 내려받은 PDF가 맞는지 확인해 주세요."); }
+  if (total > MAX_PAGES) throw new Error(`${MAX_PAGES}쪽까지 가져올 수 있어요. (이 파일은 ${total}쪽)`);
+  await db.from("imports").update({ page_count: total }).eq("id", id).is("page_count", null);
+}
+
+/**
+ * 백그라운드 일꾼 (D038): ready 가 되거나 시간 예산을 다 쓸 때까지 stepImport 를 반복한다.
+ * 실패하면 조용히 멈춘다 — 행은 reading 으로 남고, updated_at 이 오래되면 진행 칩이 kick 으로 다시 돌린다.
+ */
+export async function runImport(db: Db, id: string, budgetMs = RUN_BUDGET_MS) {
+  const until = Date.now() + budgetMs;
+  try {
+    for (;;) {
+      const v = await stepImport(db, id);
+      if (v.status !== "reading") return v.status;
+      // 남은 시간이 한 단계(읽기 ≈ 25초, 묶기 ≈ 50초)보다 적으면 다음 kick 에 넘긴다
+      if (until - Date.now() < 70_000) return "reading";
+    }
+  } catch (e) {
+    console.error("거캠 가져오기 백그라운드 중단:", id, e);
+    return "stalled";
+  }
 }
 
 export async function getImport(db: Db, id: string): Promise<ImportView> {
