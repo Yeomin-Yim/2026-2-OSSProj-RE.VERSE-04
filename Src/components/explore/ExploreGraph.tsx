@@ -296,24 +296,23 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     }
     if (!d.moved && gsel) { setSel(null); setDock(null); } // 빈 곳을 누르면 선택 해제
   }
-  // 마우스 휠 확대 (포인터 위치 기준). passive:false 로 페이지 스크롤을 막는다
+  // 확대·축소는 아래 +/− 버튼으로만 (사람 요청: 휠·트랙패드로 확대되는 게 불편).
+  //   일반 휠·두 손가락 스크롤 → 막지 않는다 (페이지가 평소처럼 스크롤된다)
+  //   트랙패드 핀치(브라우저가 ctrl+휠로 보냄)·Safari 제스처 → 그래프 위에서는 막는다 (페이지 전체가 확대되지 않게)
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const s = size.w / rect.width;
-      const px = (e.clientX - rect.left) * s, py = (e.clientY - rect.top) * s;
-      setInstant(true);
-      setView((v) => {
-        const k = Math.min(2.5, Math.max(0.35, v.k * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
-        return { k, x: px - ((px - v.x) * k) / v.k, y: py - ((py - v.y) * k) / v.k };
-      });
-    };
+    const onWheel = (e: WheelEvent) => { if (e.ctrlKey) e.preventDefault(); };
+    const onGesture = (e: Event) => e.preventDefault();
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [size.w]);
+    el.addEventListener("gesturestart", onGesture);
+    el.addEventListener("gesturechange", onGesture);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("gesturestart", onGesture);
+      el.removeEventListener("gesturechange", onGesture);
+    };
+  }, []);
   function zoomBy(f: number) {
     setInstant(false);
     setView((v) => {
