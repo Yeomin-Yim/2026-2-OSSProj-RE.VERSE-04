@@ -44,16 +44,14 @@ type Progress = { stage: "save" | "draft" | "error"; targets: string[]; done: st
 const PROFILE = "__profile";
 const MAX = 1000;
 const pad = (n: number) => String(n).padStart(2, "0");
-const VARIANT_INFO: Record<Variant, { label: string; pages: string; target: number; desc: string; items: string[] }> = {
+const VARIANT_INFO: Record<Variant, { label: string; pages: string; target: number; desc: string }> = {
   simple: {
     label: "간단형", pages: "프로젝트당 약 1쪽", target: 700,
-    desc: "여러 프로젝트를 부담 없이 정리하는 1쪽 사례집",
-    items: ["프로젝트 정보 · 대표 이미지 · 한 줄 소개", "문제와 목표", "나의 역할", "실행 과정", "결과와 배움"],
+    desc: "여러 프로젝트를 한눈에 — 처음이면 이걸로",
   },
   detailed: {
     label: "상세형", pages: "프로젝트당 약 2~4쪽", target: 1800,
-    desc: "진학·면접·발표에서 경험을 깊이 설명하는 2쪽 구성",
-    items: ["배경과 문제 정의 · 역할과 기여", "탐구·실행 과정 · 시행착오와 해결", "피드백과 수정 · 결과와 성과", "증빙자료 · 배움과 성장 · 향후 방향"],
+    desc: "면접·발표에서 한 프로젝트를 깊게 설명할 때",
   },
 };
 
@@ -195,19 +193,17 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
         <div className="type-grid tpl" role="radiogroup">
           {templateList().map((t) => {
             const on = t.id === type;
-            const bullets: [string, string][] = t.type === "portfolio"
-              ? [["간단형 · 상세형 중 선택", "프로젝트당 약 1~2쪽 / 약 2~4쪽"], ["표지 · 나의 소개 · 목차 · 성장 정리", "A4 세로 프로젝트 사례집, 미리보기 그대로 PDF 저장"], ["기록으로 채운 초안부터 시작", "고치고 싶은 문장만 고쳐요"]]
-              : t.bullets ?? [];
+            // 카드 = 이름 + 한 줄 + 작은 사실 한 줄. 쪽 수는 분량 카드(VARIANT_INFO)에만 (D051)
+            const meta = t.type === "portfolio"
+              ? "A4 가로 · PDF로 저장 · 분량은 아래에서"
+              : "학교가 정한 칸 그대로 · 칸마다 기록에서 찾은 문장";
             return (
               <button key={t.id} className={"type-card tpl" + (on ? " sel" : "")} role="radio" aria-checked={on}
                 onClick={() => { setType(t.id); queue({ template_id: t.id }); }}>
                 <span className="radio"><Icon name="check" /></span>
                 <h3>{t.name}</h3>
-                <div className="d">{t.type === "portfolio" ? "내 프로젝트 기록으로 표지부터 증빙 부록까지 담은 A4 포트폴리오를 만들어요." : t.desc}</div>
-                <div className="body"><ul>
-                  {bullets.map(([b, s]) => <li key={b}><span className="ck"><Icon name="check" /></span><span><b>{b}</b><small>{s}</small></span></li>)}
-                </ul></div>
-                {t.type !== "portfolio" && <div className="ref">레퍼런스 · {t.ref}</div>}
+                <div className="d">{t.type === "portfolio" ? "내 기록으로 표지·프로젝트·성장 정리까지 자동으로 채워요." : t.desc}</div>
+                <div className="tpl-meta">{meta}</div>
               </button>
             );
           })}
@@ -224,7 +220,6 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
                     <span className="vc-head"><b>{info.label}</b><small>{info.pages}</small></span>
                     <span className="vc-desc">{info.desc}</span>
                     <span className="vc-pages" aria-hidden="true">{v === "simple" ? <i /> : <><i /><i /></>}</span>
-                    <ol>{info.items.map((x) => <li key={x}>{x}</li>)}</ol>
                   </button>
                 );
               })}
