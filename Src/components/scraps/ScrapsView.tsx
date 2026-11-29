@@ -8,7 +8,7 @@ import Link from "next/link";
 import { noteDate } from "@/components/explore/NoteDock";
 import { CHECKLIST } from "@/components/explore/info";
 import { Icon, type IconName } from "@/components/ui/Icon";
-import { Notice } from "@/components/ui/Notice";
+import { ymd } from "@/components/projects/format";
 import { ScrapButton, TodoList, useStudent } from "@/components/student/StudentData";
 import type { Scrap, ScrapType } from "@/lib/server/student/scraps";
 import { isClosed, isPostingScrap, postingMeta, postingTodoKey } from "./posting";
@@ -37,6 +37,7 @@ function Memo({ scrap }: { scrap: Scrap }) {
   const { saveMemo } = useStudent();
   const [value, setValue] = useState(scrap.memo);
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [open, setOpen] = useState(!!scrap.memo.trim()); // 쓴 메모가 없으면 접어 둔다 (D044)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   function change(v: string) {
@@ -45,9 +46,10 @@ function Memo({ scrap }: { scrap: Scrap }) {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(async () => setState((await saveMemo(scrap.id, v)) ? "saved" : "error"), 500);
   }
+  if (!open) return <button type="button" className="link-btn sc-memo-open" onClick={() => setOpen(true)}>+ 메모 남기기</button>;
   return (
     <>
-      <textarea value={value} onChange={(e) => change(e.target.value)} placeholder="메모를 남겨 두세요 (자동 저장)" aria-label="메모" maxLength={2000} />
+      <textarea autoFocus={!scrap.memo} value={value} onChange={(e) => change(e.target.value)} placeholder="메모를 남겨 두세요 (자동 저장)" aria-label="메모" maxLength={2000} />
       {state !== "idle" && (
         <div className="hint" role="status">{state === "saving" ? "저장 중…" : state === "saved" ? "✓ 메모를 저장했어요" : "메모를 저장하지 못했어요"}</div>
       )}
@@ -57,7 +59,6 @@ function Memo({ scrap }: { scrap: Scrap }) {
 
 /** 채용공고 스크랩 카드: 회사·제목·지역·마감(지났으면 표시)·원문 링크·지원 체크리스트(그래프와 같은 목록) */
 function PostingCard({ s }: { s: Scrap }) {
-  const { removeScrap } = useStudent();
   const m = postingMeta(s);
   const closed = isClosed(m.deadline);
   return (
@@ -68,38 +69,53 @@ function PostingCard({ s }: { s: Scrap }) {
       <div className="meta">
         {[m.location, m.jobLabel ? `직무 · ${m.jobLabel}` : "", `스크랩 ${noteDate(s.created_at)}`].filter(Boolean).join(" · ")}
       </div>
-      {m.deadline && <div className={"ps-deadline" + (closed ? " closed" : "")}>{closed ? "마감됨 · " : "마감 "}{m.deadline}</div>}
-      <Notice type="job" />
+      {m.deadline && <div className={"ps-deadline" + (closed ? " closed" : "")}>{closed ? "마감됨 · " : "마감 "}{m.deadline}<span className="sc-fine"> · 지원 전 원문을 꼭 확인해요</span></div>}
       <Memo scrap={s} />
       <div className="acts">
         {m.url && <a className="btn sm primary" href={m.url} target="_blank" rel="noopener noreferrer"><Icon name="link" /> 공고 원문 보기</a>}
         <Link className="btn sm" href={placeHref(s)}><Icon name="graph" /> 그래프에서 보기</Link>
-        <button className="btn sm" onClick={() => removeScrap(s.id)}>스크랩 해제</button>
       </div>
-      <TodoList todoKey={postingTodoKey(s)} defaults={CHECKLIST.posting} title="지원 체크리스트" />
+      <Todos todoKey={postingTodoKey(s)} defaults={CHECKLIST.posting} title="지원 체크리스트" />
     </div>
   );
 }
 
+/** 준비할 일 체크리스트를 한 줄로 접어 둔다 (D044). 저장한 할 일이 있으면 펼쳐서 */
+function Todos({ todoKey, defaults, title = "준비할 일" }: { todoKey: string; defaults: string[]; title?: string }) {
+  const { todos } = useStudent();
+  const mine = todos.filter((t) => t.key === todoKey);
+  const done = mine.filter((t) => t.done).length;
+  return (
+    <details className="sc-todo" open={mine.length > 0 && done < mine.length}>
+      <summary>{title}{mine.length ? <small>{done} / {mine.length}</small> : null}</summary>
+      <TodoList todoKey={todoKey} defaults={defaults} title={title} />
+    </details>
+  );
+}
+
+/** 예전에 저장한 부제의 내부 용어("종합 30")를 지금 화면 말("연결도 30%")로 (D037·D044) */
+const subText = (sub?: string) => {
+  if (!sub) return "";
+  const m = sub.match(/^(종합|기록과 닮은|많이 해 온 것|깊게 해 본 것|관심 있을 만한 것)\s*(\d+)$/);
+  return m ? `연결도 ${m[2]}%` : sub;
+};
+
 function Card({ s }: { s: Scrap }) {
   if (isPostingScrap(s)) return <PostingCard s={s} />;
-  const { removeScrap } = useStudent();
   const [label, icon] = KIND[s.type];
   const todoKey = s.type === "note" || s.type === "project" ? null : `${s.type}:${s.ref_id}`;
   return (
     <div className="card sc-card">
       <div className="kind"><Icon name={icon} />{label}<ScrapButton input={{ type: s.type, ref_id: s.ref_id, title: s.title, meta: s.meta, loc: s.loc }} /></div>
       <h3>{s.title}</h3>
-      <div className="meta">{[s.meta?.sub, noteDate(s.created_at)].filter(Boolean).join(" · ")}</div>
-      {(s.type === "university" || s.type === "major") && <Notice type="school" />}
-      {(s.type === "major" || s.type === "job") && <Notice type="score" />}
+      <div className="meta">{[subText(s.meta?.sub), `${ymd(s.created_at)} 스크랩`].filter(Boolean).join(" · ")}</div>
       <Memo scrap={s} />
       {s.meta?.note && <div className="note"><b>함께 저장한 노트</b>{s.meta.note}</div>}
+      {/* 스크랩 해제는 위의 ★ 로 (같은 버튼이 두 번 있었다) */}
       <div className="acts">
-        <Link className="btn sm primary" href={placeHref(s)}><Icon name="graph" /> 원래 위치로 이동</Link>
-        <button className="btn sm" onClick={() => removeScrap(s.id)}>스크랩 해제</button>
+        <Link className="btn sm" href={placeHref(s)}><Icon name="graph" /> 그래프에서 보기</Link>
       </div>
-      {todoKey && <TodoList todoKey={todoKey} defaults={CHECKLIST[s.type as "university" | "major" | "job"]} />}
+      {todoKey && <Todos todoKey={todoKey} defaults={CHECKLIST[s.type as "university" | "major" | "job"]} />}
     </div>
   );
 }

@@ -1128,3 +1128,14 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .merge-row:hover{border-color:var(--lav-line)}
 .merge-row.on{border-color:var(--primary);background:var(--lav)}
 .merge-row small{color:var(--sub);font-size:11.5px}
+
+/* 스크랩 카드 정리 (D044) */
+.sc-memo-open{display:inline-block;margin:10px 0 4px;font-size:12px;text-decoration:none}
+.sc-todo{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.sc-todo summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--sub);list-style:none;display:flex;align-items:center;gap:6px}
+.sc-todo summary::-webkit-details-marker{display:none}
+.sc-todo summary::before{content:"▸";font-size:10px;transition:transform .15s}
+.sc-todo[open] summary::before{transform:rotate(90deg)}
+.sc-todo summary small{margin-left:auto;font-weight:600;color:var(--hint)}
+.sc-todo .todo{margin-top:8px}
+.sc-fine{font-weight:400;color:var(--hint)}
