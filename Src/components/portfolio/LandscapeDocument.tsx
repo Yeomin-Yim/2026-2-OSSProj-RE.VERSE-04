@@ -168,7 +168,7 @@ function buildSections(d: DocProps, pageOf: Record<string, number>): Sec[] {
     cover: (
       <div className="lp-cover">
         <div className="lp-cover-l">
-          <div className="lp-cover-top"><img src="/brand/logo-horizontal.png" alt="RE:Cord" className="lp-cover-logo" /><span>PROJECT PORTFOLIO</span></div>
+          <div className="lp-cover-top"><img src="/brand/logo-lockup.png" alt="RE:Cord" className="lp-cover-logo" /><span>PROJECT PORTFOLIO</span></div>
           <div className="lp-kicker">{detailed ? "상세형 · 탐구와 성장 사례집" : "간단형 · 핵심 프로젝트 사례집"}</div>
           <h1>프로젝트<br />포트폴리오</h1>
           {profile.slogan && <p className="lp-slogan">{profile.slogan}</p>}

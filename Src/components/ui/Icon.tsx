@@ -47,12 +47,13 @@ export function Icon({ name }: { name: IconName }) {
 /** 임시 로고 (프로토타입과 같은 모노그램) */
 /**
  * RE:Cord 확정 로고 (D014). 첨부된 최종 로고 이미지에서 잘라낸 에셋을 그대로 쓴다 (다시 그리지 않음).
- *   full   : 심벌 + RE:Cord 워드마크 (가로형) — 로그인·가입·사이드바
+ *   full   : R 심벌 + E:Cord (심벌이 첫 글자 R, 가로형) — 로그인·가입·사이드바
  *   symbol : 심벌만 — 좁은 자리
  * 원본 높이 323px 라 고해상도 화면에서도 선명하다. 높이만 정하면 비율은 유지된다.
  */
 const LOGO = {
-  full: { src: "/brand/logo-horizontal.png", w: 1501, h: 323 },
+  // R 심벌이 첫 글자 R 을 겸한다: [R 심벌] + E:Cord (D018)
+  full: { src: "/brand/logo-lockup.png", w: 1303, h: 323 },
   symbol: { src: "/brand/logo-symbol.png", w: 433, h: 323 },
 } as const;
 
