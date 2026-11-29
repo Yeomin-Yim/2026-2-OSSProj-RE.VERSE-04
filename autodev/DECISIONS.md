@@ -388,4 +388,4 @@
 - 예측: 자료 창 = 제목 · 유형·날짜·버전 · 본문(또는 사진/빈 안내) · 링크. 긴 자료와 짧은 자료의 모양이 같아진다. 쓰이지 않게 된 `excerpt`·`.nv-preview`·`.nv-sub` 도 지운다.
 - 확인 방법: `grep -rn "excerpt\|nv-preview\|nv-sub"`(사용처 0), `npm test && npx tsc --noEmit && npm run build`
 - 결과: 예측대로. 지운 것: NoteModal 의 미리보기 상자와 '전체 내용' 제목, `format.ts excerpt`, CSS `.nv-preview`·`.nv-sub`·`.note .nm .excerpt`(목록 미리보기 시절 잔재). 사용처 grep 0건. `npm test` 107/107, `tsc` 통과, `npm run build` 통과. 거캠 가져오기 초안(DraftEditor)의 노트 첫 줄 미리보기는 '저장 전 확인' 용도라 그대로 둔다.
-- 커밋:
+- 커밋: 4b7a22c
