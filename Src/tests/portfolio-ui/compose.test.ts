@@ -148,3 +148,11 @@ test("성찰·향후 방향이 아닌 항목에는 배움·다음 계획 문장�
   assert.doesNotMatch(c.d_problem ?? "", /배웠다/);
   assert.match(c.d_learning ?? "", /배웠다/);
 });
+
+test("표지 소개 첫 문장: 이음말로 시작하는 문장은 피하고, 그것뿐이면 이음말을 뗀다", async () => {
+  const { introSentence } = await import("../../components/portfolio/compose.ts");
+  assert.equal(introSentence("그리고 프로토타입을 구상했다. 비건이 겪는 정보 불편을 문제로 정리했다."), "비건이 겪는 정보 불편을 문제로 정리했다.");
+  assert.equal(introSentence("그리고 프로토타입을 구상하고 문제정의 문장을 생각해보았다."), "프로토타입을 구상하고 문제정의 문장을 생각해보았다.");
+  assert.equal(introSentence("하지만, 설문을 다시 만들었다."), "설문을 다시 만들었다.");
+  assert.equal(introSentence(""), "");
+});

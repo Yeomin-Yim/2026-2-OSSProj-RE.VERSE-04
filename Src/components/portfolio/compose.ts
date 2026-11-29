@@ -121,6 +121,16 @@ const MAX_SENT = 300;
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 const firstSentence = (t: string | undefined) => (t ? splitText(t)[0] ?? "" : "");
 
+/** 문장 맨 앞의 이음말. 기록 중간에서 떼어 온 문장이라 표지·소개 첫 문장으로 쓰면 어색하다 (D045 e2e: "그리고 프로토타입을…") */
+const LEAD_CONJ = /^(그리고|그래서|그런데|그러나|하지만|또한|또|그러면서|그러다가|그래도|그러니까|게다가|한편)[,\s]+/u;
+
+/** 소개에 쓸 첫 문장: 이음말로 시작하지 않는 첫 문장, 없으면 첫 문장에서 이음말을 뗀다 */
+export function introSentence(t: string | undefined): string {
+  const list = t ? splitText(t).map(norm).filter(Boolean) : [];
+  const clean = list.find((x) => !LEAD_CONJ.test(x));
+  return clean ?? (list[0] ? list[0].replace(LEAD_CONJ, "") : "");
+}
+
 /** 기록 원문에서 표현이 맞는 문장을 그대로 고른다 (같은 문장은 한 번만, 최대 max 개) */
 export function pickSentences(records: PortfolioSource["records"], re: RegExp, used: Set<string>, max = 3, exclude?: RegExp): string[] {
   const out: string[] = [];
@@ -320,7 +330,7 @@ export function altWarnings(text: string, limit = 100): string[] {
 export function profileFromRecords(sources: PortfolioSource[], content: ContentMap, variant: Variant): { motivation: string; aspiration: string } {
   const key: SecKey = variant === "simple" ? "problem" : "d_problem";
   const motivation = sources
-    .map((p) => firstSentence(content[p.id]?.[key] ?? "") || firstSentence(p.overview?.problem))
+    .map((p) => introSentence(content[p.id]?.[key] ?? "") || introSentence(p.overview?.problem))
     .filter(Boolean)
     .join("\n");
   const used = new Set<string>();

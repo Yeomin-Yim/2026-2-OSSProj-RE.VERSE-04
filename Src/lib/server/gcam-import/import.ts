@@ -219,8 +219,8 @@ export async function confirmImport(db: Db, id: string, draft: Draft, asks: AskS
     }
 
     const targets = [
-      ...draft.projects.flatMap((p) => p.notes.map((n) => ({ ...n, project: { id: p.existing_project_id, title: p.title } }))),
-      ...draft.unassigned.map((n) => ({ ...n, project: { id: draft.general_project_id, title: GENERAL_PROJECT } })),
+      ...draft.projects.flatMap((p) => p.notes.map((n) => ({ ...n, cls: p.origin === "subject", project: { id: p.existing_project_id, title: p.title } }))),
+      ...draft.unassigned.map((n) => ({ ...n, cls: true, project: { id: draft.general_project_id, title: GENERAL_PROJECT } })),
     ];
     const keys = sourceKeys(parseSessions(units).sessions, targets.map((t) => t.unit_ids));
     const { data: saved, error: keyError } = await db
@@ -260,16 +260,24 @@ export async function confirmImport(db: Db, id: string, draft: Draft, asks: AskS
     const recordOf = new Map<string, string>(); // 첫 칸 → 기록 id (확인할 노트 찾기)
     const perProject = new Map<string, number>();
     const bump = (pid: string) => perProject.set(pid, (perProject.get(pid) ?? 0) + 1);
-    for (const [i, t] of targets.entries()) {
+    const classLike = new Set<string>(); // 과목·일반 활동 프로젝트 (결과 창에서 한 줄로 접는다, D045)
+    // 새 노트가 들어갈 프로젝트를 먼저 정한다(만들기 포함, 순서대로 — 같은 새 프로젝트를 두 번 만들지 않게)
+    const plan = targets.map((t, i) => {
       const text = noteText(units, t.unit_ids);
       const found = keys[i] ? byKey.get(keys[i]) : undefined;
       // 같은 칸(날짜·시간·순서) 키인데 글이 전혀 다르면 다른 노트다 — 다른 학생의 같은 날 회고록 등.
       // 덮어쓰지 않고 새 노트로 둔다(키 없이: 같은 키는 하나만 가질 수 있다) (D039, 시험 중 실제로 25개를 덮어쓴 일이 있었다)
       const foreign = !!found && textSimilarity(text, found.record_versions.find((v) => v.version === found.current_version)?.raw_text ?? "") < 0.5;
-      const existing = foreign ? undefined : found;
+      return { t, i, text, foreign, existing: foreign ? undefined : found, pid: null as string | null };
+    });
+    for (const p of plan) if (!p.existing) p.pid = await resolve(p.t.project);
+
+    // 저장은 6개씩 동시에 (29개 하나씩 24초 → 수 초, D045)
+    const work = async ({ t, i, text, foreign, existing, pid }: (typeof plan)[number]) => {
       if (existing) {
         recordOf.set(t.unit_ids[0], existing.id);
         bump(existing.project_id);
+        if (t.cls) classLike.add(existing.project_id);
         const cur = existing.record_versions.find((v) => v.version === existing.current_version);
         const current = cur?.body_hash;
         if (current !== existing.source_hash) count.kept++; // 학생이 앱에서 고친 노트: 건드리지 않는다
@@ -282,29 +290,33 @@ export async function confirmImport(db: Db, id: string, draft: Draft, asks: AskS
           if (hashError) throw new Error(hashError.message);
           count.updated++;
         }
-      } else {
-        const pid = await resolve(t.project);
-        const rid = await createRecord(db, {
-          project_id: pid,
-          kind: "reflection",
-          title: t.title.trim(),
-          text,
-          recorded_at: t.date ?? undefined,
-          source_key: foreign ? undefined : keys[i] ?? undefined,
-        });
-        createdIds.push(rid);
-        recordOf.set(t.unit_ids[0], rid);
-        bump(pid);
-        count.created++;
+        return;
       }
-    }
+      const rid = await createRecord(db, {
+        project_id: pid!,
+        kind: "reflection",
+        title: t.title.trim(),
+        text,
+        recorded_at: t.date ?? undefined,
+        source_key: foreign ? undefined : keys[i] ?? undefined,
+      });
+      createdIds.push(rid);
+      recordOf.set(t.unit_ids[0], rid);
+      bump(pid!);
+      if (t.cls) classLike.add(pid!);
+      count.created++;
+    };
+    const queue = [...plan];
+    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => {
+      for (let job = queue.shift(); job; job = queue.shift()) await work(job);
+    }));
 
     // 결과 (D039): 결과 창 · 확인할 노트 · 되돌리기
     const titleOf = (pid: string) => mine.find((p) => p.id === pid)?.title ?? "";
     const idOf = (title: string) => (title.trim() === GENERAL_PROJECT ? mine.find((p) => p.title.trim() === GENERAL_PROJECT)?.id : mine.find((p) => p.title.trim() === title.trim())?.id);
     const result: ImportResult = {
       ...count,
-      projects: [...perProject].map(([pid, notes]) => ({ id: pid, title: titleOf(pid), notes, isNew: createdProjects.includes(pid) })).sort((a, b) => b.notes - a.notes),
+      projects: [...perProject].map(([pid, notes]) => ({ id: pid, title: titleOf(pid), notes, isNew: createdProjects.includes(pid), classLike: classLike.has(pid) })).sort((a, b) => b.notes - a.notes),
       asks: asks.flatMap((a) => {
         const rid = recordOf.get(a.unit);
         if (!rid) return [];

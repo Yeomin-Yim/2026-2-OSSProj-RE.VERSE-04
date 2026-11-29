@@ -49,7 +49,7 @@ export interface ImportResult {
   unchanged: number;
   kept: number;
   /** 이번 가져오기로 노트가 들어간 프로젝트 (노트 많은 순) */
-  projects: { id: string; title: string; notes: number; isNew: boolean }[];
+  projects: { id: string; title: string; notes: number; isNew: boolean; classLike?: boolean }[];
   /** 학생에게 확인할 노트 (애매해서 코드가 자리를 골라 둔 것) */
   asks: { record_id: string; title: string; question: string; current: string; options: { id: string; title: string }[]; answered?: boolean }[];
   /** 되돌리기: 이번에 새로 만든 것만 지운다 */

@@ -310,22 +310,32 @@ function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
         </section>
       )}
 
-      {result.projects.length > 0 && (
-        <section aria-label="정리된 곳">
-          <h4 className="imp-sub-h">이렇게 들어갔어요</h4>
-          <div className="imp-proj-list">
-            {result.projects.map((p) => (
-              <button key={p.id} className="imp-proj-row" onClick={() => onOpen(p.id)}>
-                <i className="sq" />
-                <span>{p.title || "(이름 없음)"}{p.isNew && <em>새로 만듦</em>}</span>
-                <small>노트 {p.notes}</small>
-                <Icon name="chevR" />
-              </button>
-            ))}
-          </div>
-          <p className="imp-fine">잘못 묶인 노트는 프로젝트에서 ⋮ 메뉴로 옮기거나 제목을 고칠 수 있어요.</p>
-        </section>
-      )}
+      {result.projects.length > 0 && (() => {
+        // 팀·개인주제 프로젝트가 주인공. 과목·일반 활동은 한 줄로 접는다 (D045)
+        const main = result.projects.filter((p) => !p.classLike);
+        const cls = result.projects.filter((p) => p.classLike);
+        const row = (p: ImportResult["projects"][number]) => (
+          <button key={p.id} className="imp-proj-row" onClick={() => onOpen(p.id)}>
+            <i className="sq" />
+            <span>{p.title || "(이름 없음)"}{p.isNew && !p.classLike && <em>새 프로젝트</em>}</span>
+            <small>노트 {p.notes}</small>
+            <Icon name="chevR" />
+          </button>
+        );
+        return (
+          <section aria-label="정리된 곳">
+            <h4 className="imp-sub-h">{main.length ? "프로젝트" : "이렇게 들어갔어요"}</h4>
+            <div className="imp-proj-list">{main.map(row)}</div>
+            {cls.length > 0 && (
+              <details className="imp-cls">
+                <summary>과목 수업 · 일반 활동 {cls.length}곳 <small>노트 {cls.reduce((s, p) => s + p.notes, 0)}</small></summary>
+                <div className="imp-proj-list">{cls.map(row)}</div>
+              </details>
+            )}
+            <p className="imp-fine">잘못 묶였으면 프로젝트에서 ⋮ 메뉴로 옮기거나, 수정 → '다른 프로젝트와 합치기'를 쓰면 돼요.</p>
+          </section>
+        );
+      })()}
 
       {undoAsk ? (
         <div className="imp-confirm" role="alertdialog" aria-label="되돌리기 확인">
