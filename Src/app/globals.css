@@ -1112,3 +1112,12 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .gnote-row svg{color:var(--primary)}
 .gnote-row small{margin-left:auto;color:var(--hint);font-size:11px}
 @media (max-width:600px){.story-body div{grid-template-columns:1fr;gap:2px}}
+
+/* ───── 첫 화면 (D042): 마스코트 + 한 문장 + 버튼 하나 ───── */
+.onboard2{display:flex;flex-direction:column;align-items:center;text-align:center;padding:48px 24px 36px;gap:16px}
+.onboard2-say{margin:0;font-size:17px;line-height:1.7;color:var(--navy);word-break:keep-all}
+.onboard2-say b{color:var(--primary)}
+.onboard2-go{font-size:15px;padding:12px 22px;border-radius:12px}
+.onboard2-fine{margin:0;font-size:12px;color:var(--hint)}
+.onboard2-fine a,.link-btn{color:var(--primary);font-weight:600}
+.link-btn{background:none;border:0;padding:0;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}

@@ -1,5 +1,5 @@
 import { PortfolioWizard, type PickProject } from "@/components/portfolio/PortfolioWizard";
-import { checkProject, filterProjectRecords, isTemplateId, type PortfolioSource } from "@/lib/core/index.ts";
+import { checkProject, filterProjectRecords, isTemplateId, orderProjects, type PortfolioSource } from "@/lib/core/index.ts";
 import { getDisplayName, requireUser } from "@/lib/server/auth";
 import { loadDictionary } from "@/lib/server/dictionary";
 import { matching, tagLabel } from "@/lib/server/keywords/meta";
@@ -48,13 +48,19 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   });
 
   const type = one(sp.type);
-  const step = Math.min(3, Math.max(1, Number(one(sp.step)) || 1));
+  const explicit = !!one(sp.step) || !!type;
+  const built = !!portfolio.built_at && portfolio.project_ids.some((id) => projects.some((p) => p.id === id));
+  // 첫 방문(만든 적 없음 · 단계·서식 지정 없이 들어옴): 팀·개인주제 프로젝트 최근 4개로 바로 초안 (D041)
+  const autoPick = !explicit && !built ? orderProjects(projects).main.slice(0, 4).map((p) => p.id) : [];
+  // 만든 적 있으면 바로 편집 화면
+  const step = explicit ? Math.min(3, Math.max(1, Number(one(sp.step)) || 1)) : built ? 3 : autoPick.length ? 2 : 1;
   return (
     <PortfolioWizard
       projects={picks}
       initial={portfolio}
       initialStep={step as 1 | 2 | 3}
-      initialType={isTemplateId(type) && type !== "portfolio-profile" ? type : null}
+      initialType={isTemplateId(type) && type !== "portfolio-profile" ? type : autoPick.length ? "portfolio-project" : null}
+      autoPick={autoPick}
       userName={userName}
     />
   );

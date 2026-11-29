@@ -71,10 +71,12 @@ interface Props {
   initial: Portfolio;
   initialStep: Step;
   initialType: TemplateId | null;
+  /** 첫 방문: 이 프로젝트들로 바로 초안을 만든다 (D041). 비어 있으면 평소처럼 단계대로 */
+  autoPick?: string[];
   userName: string;
 }
 
-export function PortfolioWizard({ projects, initial, initialStep, initialType, userName }: Props) {
+export function PortfolioWizard({ projects, initial, initialStep, initialType, userName, autoPick = [] }: Props) {
   const toast = useToast();
   const sources = Object.fromEntries(projects.map((p) => [p.id, p.source]));
   const filesOf = Object.fromEntries(projects.map((p) => [p.id, p.files])) as Record<string, FileInfo[]>;
@@ -147,6 +149,14 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
 
   // 연결 그래프에서 서식을 골라 들어오면 그 서식을 저장
   useEffect(() => { if (initialType && initialType !== initial.template_id) queue({ template_id: initialType }, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // 첫 방문: 고르는 단계 없이 바로 초안 (D041). 형식·프로젝트는 편집 화면에서 바꾼다
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (autoStarted.current || !autoPick.length) return;
+    autoStarted.current = true;
+    setSelected(autoPick);
+    void build(autoPick);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** 내용 바꾸기 + 저장 예약 */
   const putContent = (next: ContentMap, v: Variant = variant) => { setContent(next); queue({ content: pack(next, v) }); };
@@ -247,9 +257,9 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
   function toggle(pid: string) {
     setSelected((s) => (s.includes(pid) ? s.filter((x) => x !== pid) : [...s, pid]));
   }
-  async function build() {
-    if (!selected.length) return;
-    const nextOrder = [...order.filter((x) => selected.includes(x)), ...selected.filter((x) => !order.includes(x))];
+  async function build(pick: string[] = selected) {
+    if (!pick.length) return;
+    const nextOrder = [...order.filter((x) => pick.includes(x)), ...pick.filter((x) => !order.includes(x))];
     const isP = TEMPLATES[type].type === "portfolio";
     // 처음 담는 프로젝트만 초안을 새로 만든다. 이미 있는 글(고친 글 포함)은 그대로 둔다.
     const fresh = nextOrder.filter((pid) => !content[pid]);
@@ -295,6 +305,8 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     }
     setProgress(null);
     setStep(3);
+    // 첫 방문 자동 초안이면 완성된 문서부터 보여 준다 (D041): 학생이 원하는 건 결과물. 고치기는 그다음
+    if (autoStarted.current && pick === autoPick) setPreview(true);
   }
   function step2() {
     return (
@@ -329,7 +341,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
         )}
         <div className="pf-foot">
           <div className="msg"><span><b>{selected.length}개 선택</b><small>{tpl.type === "altform" ? "활동명·기간과 활동내용 초안을 프로젝트 기록에서 가져와요." : "RE:Cord가 기록을 바탕으로 초안을 먼저 채워 둬요. 기록에 없는 내용은 쓰지 않아요."}</small></span></div>
-          <button className="btn primary" disabled={!selected.length || save === "saving" || !!progress} onClick={build}>
+          <button className="btn primary" disabled={!selected.length || save === "saving" || !!progress} onClick={() => build()}>
             {progress ? <><span className="spinner" />준비하는 중…</> : tpl.type === "altform" ? <><Icon name="pen" />초안 채우고 편집 시작</> : <><Icon name="sparkle" />초안 만들기</>}
           </button>
         </div>
