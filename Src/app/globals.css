@@ -1146,3 +1146,18 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .imp-cls[open] summary::before{transform:rotate(90deg)}
 .imp-cls summary small{margin-left:auto;font-weight:500;color:var(--hint)}
 .imp-cls .imp-proj-list{margin-top:6px}
+
+/* ───── 휴대폰: 메뉴는 아래 탭 바 (D046). 위쪽 가로줄에 넣으면 '스크랩'·'포트폴리오'가 화면 밖으로 잘렸다 ───── */
+.nav-s{display:none}
+@media (max-width:768px){
+  .sidebar{overflow:visible}
+  .sidebar .nav{position:fixed;left:0;right:0;bottom:0;z-index:70;display:grid;grid-template-columns:repeat(4,1fr);gap:0;background:rgba(255,255,255,.97);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 18px rgba(27,42,74,.06)}
+  .sidebar .nav a{flex-direction:column;justify-content:center;gap:3px;padding:6px 2px;font-size:10.5px;font-weight:600;color:var(--sub);border-radius:10px;white-space:nowrap}
+  .sidebar .nav a svg{width:20px;height:20px}
+  .sidebar .nav a.active{background:none;color:var(--primary)}
+  .sidebar .nav a.active::before{left:30%;right:30%;top:0;bottom:auto;width:auto;height:3px;border-radius:0 0 3px 3px}
+  .nav-l{display:none}
+  .nav-s{display:inline}
+  .main{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .imp-float{bottom:calc(76px + env(safe-area-inset-bottom))}
+}

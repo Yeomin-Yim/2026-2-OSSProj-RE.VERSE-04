@@ -4,11 +4,12 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon, Logo, type IconName } from "@/components/ui/Icon";
 
-const NAV: { href: string; icon: IconName; label: string }[] = [
-  { href: "/projects", icon: "home", label: "프로젝트 관리" },
-  { href: "/graph", icon: "graph", label: "연결 그래프" },
-  { href: "/scraps", icon: "star", label: "스크랩" },
-  { href: "/portfolio", icon: "file", label: "포트폴리오 만들기" },
+// short: 휴대폰 아래 탭 바에서 쓰는 짧은 이름 (D046)
+const NAV: { href: string; icon: IconName; label: string; short: string }[] = [
+  { href: "/projects", icon: "home", label: "프로젝트 관리", short: "프로젝트" },
+  { href: "/graph", icon: "graph", label: "연결 그래프", short: "그래프" },
+  { href: "/scraps", icon: "star", label: "스크랩", short: "스크랩" },
+  { href: "/portfolio", icon: "file", label: "포트폴리오 만들기", short: "포트폴리오" },
 ];
 
 export function Sidebar() {
@@ -21,8 +22,8 @@ export function Sidebar() {
       </Link>
       <nav className="nav">
         {NAV.map((item) => (
-          <Link key={item.href} href={item.href} className={pathname.startsWith(item.href) ? "active" : ""}>
-            <Icon name={item.icon} />{item.label}
+          <Link key={item.href} href={item.href} className={pathname.startsWith(item.href) ? "active" : ""} aria-label={item.label}>
+            <Icon name={item.icon} /><span className="nav-l">{item.label}</span><span className="nav-s" aria-hidden="true">{item.short}</span>
             <Pending />
           </Link>
         ))}
