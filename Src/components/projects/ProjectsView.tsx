@@ -1,7 +1,7 @@
 "use client";
 
-// 프로젝트 관리 화면 (프로토타입 #/projects 와 같은 3단 구성)
-//   왼쪽: 프로젝트 목록 · 가운데: 선택한 프로젝트의 탭 · 오른쪽: 보완 제안과 기록 확인
+// 프로젝트 관리 화면 (3단 구성)
+//   왼쪽: 프로젝트 목록 · 가운데: 이 프로젝트 이야기 → 자료(달별) · 오른쪽: 마스코트 제안 + 포트폴리오에 필요한 것 (D040, 탭 없음)
 
 import { useState } from "react";
 import { noteDate } from "@/components/explore/NoteDock";
@@ -48,16 +48,13 @@ export function ProjectsView(props: Props) {
   );
   const { projects, project, records, overview } = props;
   const toast = useToast();
-  const [tab, setTab] = useState<TabKey>(props.openRecord ? "files" : props.initialTab ?? "files");
   // 연결 그래프에서 이 프로젝트에 연결한 노트 (graph_notes)
   const gnotesOf = (pid: string) => props.graphNotes.filter((n) => n.project_ids.includes(pid));
   const myNotes = [...gnotesOf(project.id)].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
-  const TABS: [TabKey, string][] = [["files", "자료"], ["gnotes", "연결 노트" + (myNotes.length ? " " + myNotes.length : "")], ["overview", "개요"], ["result", "결과"]];
   const [modal, setModal] = useState<"new" | "edit" | "note" | null>(null);
   const [addKind, setAddKind] = useState<AddKind>("file");
   const openAdd = (kind: AddKind) => { setAddKind(kind); setModal("note"); };
 
-  const oldestFirst = [...records].reverse();
   const noteList = (list: RecordView[], empty: string, openId?: string) => (
     <NoteList records={list} empty={empty} userName={props.userName} tagInfo={props.tagInfo} projects={projects} openId={openId} />
   );
@@ -103,75 +100,46 @@ export function ProjectsView(props: Props) {
             <button className="btn ghost" onClick={() => setModal("edit")}>수정</button>
           </div>
 
-          <div className="tabs">
-            {TABS.map(([key, label]) => (
-              <button key={key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>{label}</button>
-            ))}
-          </div>
+          {/* 이 프로젝트가 무엇이었는지가 먼저 (D040). 과목·일반 활동은 이야기가 비어 있으면 칸을 그리지 않는다 */}
+          <OverviewTab key={project.id} projectId={project.id} overview={overview} ai={props.aiOverview} records={records}
+            compact={!groups.main.some((p) => p.id === project.id)} />
 
-          {/* 탭을 바꾸면 내용이 짧게 나타난다 (key 로 새로 그림) */}
-          <div key={tab} className="tab-pane">
-          {tab === "files" && (
-            <>
+          {myNotes.length > 0 && (
+            <section className="gnotes-mini">
               <div className="sec-head">
-                <h3>기록 자료</h3>
-                <div className="sec-actions">
-                  <button className="btn ghost" onClick={() => openAdd("file")}><Icon name="upload" />파일 올리기</button>
-                  <button className="btn ghost" onClick={() => openAdd("link")}>링크 · 메모</button>
-                </div>
+                <h3>연결 노트 <span className="count">{myNotes.length}</span></h3>
+                <Link className="btn sm ghost" href={`/graph?project=${project.id}`}>그래프에서 보기</Link>
               </div>
-              {noteList(records, "아직 자료가 없어요.", props.openRecord)}
-            </>
+              {myNotes.map((n) => (
+                <Link key={n.id} className="gnote-row" href={`/graph?note=${n.id}`}>
+                  <Icon name="pen" /><b>{n.title || "제목 없음"}</b><small>{noteDate(n.updated_at)}</small>
+                </Link>
+              ))}
+            </section>
           )}
-          {tab === "gnotes" && (
-            <>
-              <div className="sec-head">
-                <h3>연결 노트</h3>
-                <Link className="btn ghost" href={`/graph?project=${project.id}`}>그래프에서 보기</Link>
-              </div>
-              {myNotes.length ? myNotes.map((n) => (
-                <div className="note" key={n.id}>
-                  <div className="ico" style={{ background: "#E9F0FB", color: "#2456A8" }}><Icon name="pen" /></div>
-                  <div className="nm">
-                    <b>{n.title || "제목 없음"}</b>
-                    <small>{noteDate(n.updated_at)}{n.body ? " · " + n.body.slice(0, 40) + (n.body.length > 40 ? "…" : "") : ""}</small>
-                  </div>
-                  <Link className="btn sm" href={`/graph?note=${n.id}`}>열기</Link>
-                </div>
-              )) : (
-                <div className="empty-note">아직 연결된 노트가 없어요.<br />연결 그래프에서 <b>+ 노트 추가</b>를 눌러보세요.</div>
-              )}
-            </>
-          )}
-          {tab === "overview" && <OverviewTab projectId={project.id} overview={overview} ai={props.aiOverview} records={records} />}
-          {tab === "result" && (
-            <>
-              {overview.result && (
-                <div className="note-body" style={{ marginBottom: 10 }}>
-                  <b style={{ color: "var(--primary)" }}>정리된 결과</b><br />{overview.result}
-                </div>
-              )}
-              {noteList(
-                oldestFirst.filter((r) => r.is_result),
-                '결과물로 표시된 자료가 없어요. 자료 옆 ⋮ 메뉴에서 "결과물로 표시"할 수 있어요.',
-              )}
-            </>
-          )}
+
+          <div className="sec-head files-head">
+            <h3>자료 <span className="count">{records.length}</span></h3>
+            <div className="sec-actions">
+              <button className="btn ghost" onClick={() => openAdd("file")}><Icon name="upload" />파일 올리기</button>
+              <button className="btn ghost" onClick={() => openAdd("link")}>링크 · 메모</button>
+            </div>
           </div>
+          {noteList(records, "아직 자료가 없어요. 파일이나 메모를 올리면 여기에 모여요.", props.openRecord)}
         </div>
 
         {/* 오른쪽: 보완 제안 · 기록 확인 */}
         <div className="col-right">
           <RightPanel
+            key={project.id}
             project={project}
             records={records}
             checks={props.checks}
             guides={props.guides}
-            projectTags={props.projectTags}
-            tagInfo={props.tagInfo}
             onEditProject={() => setModal("edit")}
             onAddNote={() => openAdd("file")}
-            onShowFiles={() => { setTab("files"); toast("사진·파일·링크 자료가 있으면 증빙으로 확인돼요"); }}
+            classLike={!groups.main.some((p) => p.id === project.id)}
+            onShowFiles={() => { document.querySelector(".files-head")?.scrollIntoView({ behavior: "smooth", block: "start" }); toast("사진·파일·링크 자료가 있으면 증빙으로 확인돼요"); }}
           />
         </div>
       </div>

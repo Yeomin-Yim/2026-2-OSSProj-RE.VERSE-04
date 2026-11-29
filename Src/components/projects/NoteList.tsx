@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { deleteRecord, setResult } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
@@ -61,9 +61,14 @@ export function NoteList({ records, empty, userName, projects, openId }: Props) 
 
   return (
     <div style={{ marginTop: 12 }}>
-      {records.map((r) => {
+      {records.map((r, i) => {
+        // 달이 바뀌는 곳에 '2026년 9월' 머리 (D040)
+        const month = r.recorded_at?.slice(0, 7) ?? "";
+        const head = month && month !== records[i - 1]?.recorded_at?.slice(0, 7);
         return (
-        <div className="note" key={r.id}>
+        <Fragment key={r.id}>
+        {head && <div className="note-month">{Number(month.slice(0, 4))}년 {Number(month.slice(5, 7))}월</div>}
+        <div className="note">
           <div className="ico"><Icon name={kindIcon(r.kind)} /></div>
           <button type="button" className="nm note-open" onClick={() => setViewId(r.id)} aria-label={`${r.title} 내용 보기`}>
             <b>
@@ -72,11 +77,13 @@ export function NoteList({ records, empty, userName, projects, openId }: Props) 
             </b>
             <small>{ymd(r.recorded_at)} · {userName}{r.has_file ? " · 원본 파일" : ""}</small>
           </button>
-          <span className="type">{kindLabel(r.kind)}</span>
+          {/* 거캠 회고록에서 온 자료는 전부 '회고'라 줄마다 쓰지 않는다 (D040) */}
+          {r.kind !== "reflection" && <span className="type">{kindLabel(r.kind)}</span>}
           <button className="icon-btn" aria-label={`${r.title} 메뉴`} aria-haspopup="menu" aria-expanded={menu?.id === r.id} onClick={(e) => openMenu(e, r.id)}>
             <Icon name="more" />
           </button>
         </div>
+        </Fragment>
         );
       })}
 

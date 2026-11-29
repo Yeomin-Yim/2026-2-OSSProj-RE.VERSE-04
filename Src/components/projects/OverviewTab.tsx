@@ -4,7 +4,6 @@ import { useState } from "react";
 import { generateOverview, saveOverview } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
 import { useAction } from "@/components/ui/Toast";
-import { TodoList } from "@/components/student/StudentData";
 import type { AiOverview, Overview, RecordView } from "./types";
 
 const FIELDS: [keyof Overview, string][] = [
@@ -13,15 +12,19 @@ const FIELDS: [keyof Overview, string][] = [
 ];
 
 /**
- * 개요 탭: 경험 요소 6항목.
- * AI 로 정리 → 항목마다 근거 문장 확인 → 고쳐서 저장. 저장하면 학생 글(source=student)이 개요가 된다.
+ * '이 프로젝트 이야기' (D040, 예전 개요 탭): 경험 요소 6항목.
+ * 기본은 읽기 모드(문단). '고치기'를 누르면 편집: 항목마다 AI 정리·근거 문장 확인 → 저장하면 학생 글(source=student)이 개요가 된다.
+ * 아무것도 없으면 'AI로 정리하기' 버튼 하나.
  */
-export function OverviewTab({ projectId, overview, ai, records }: {
+export function OverviewTab({ projectId, overview, ai, records, compact }: {
   projectId: string;
   overview: Overview;
   ai: AiOverview | null;
   records: RecordView[];
+  /** 과목·일반 활동처럼 이야기로 정리하기 어려운 프로젝트: 비어 있으면 아무것도 보이지 않게 */
+  compact?: boolean;
 }) {
+  const [editing, setEditing] = useState(false);
   const save = useAction();
   const gen = useAction();
   const [draft, setDraft] = useState(overview);
@@ -38,10 +41,53 @@ export function OverviewTab({ projectId, overview, ai, records }: {
 
   const sentence = new Map(records.flatMap((r) => r.sentences.map((s) => [s.sid, { text: s.text, title: r.title }] as const)));
 
+  const shown = FIELDS.filter(([key]) => overview[key]?.trim());
+  const hasAi = !!ai && FIELDS.some(([key]) => ai[key]?.text);
+
+  // ───── 비어 있음: 버튼 하나
+  if (!editing && !shown.length && !hasAi) {
+    if (compact) return null;
+    return (
+      <section className="story empty">
+        <div className="story-head"><h3>이 프로젝트 이야기</h3></div>
+        {records.length ? (
+          <>
+            <p>자료 {records.length}개를 읽고 <b>역할 · 문제 · 과정 · 결과 · 회고</b>로 정리해 줄게요. 기록에 없는 내용은 쓰지 않아요.</p>
+            <button className="btn primary" disabled={gen.pending} onClick={() => gen.run(() => generateOverview(projectId))}>
+              <Icon name="rewrite" />{gen.pending ? "기록 읽는 중…" : "AI로 이야기 정리하기"}
+            </button>
+          </>
+        ) : <p>자료를 올리면 이 프로젝트 이야기를 정리해 줄게요.</p>}
+      </section>
+    );
+  }
+
+  // ───── 읽기 모드
+  if (!editing) {
+    const view = shown.length ? overview : Object.fromEntries(FIELDS.map(([k]) => [k, ai?.[k]?.text ?? ""])) as Overview;
+    return (
+      <section className="story">
+        <div className="story-head">
+          <h3>이 프로젝트 이야기</h3>
+          <span className="story-src">{unconfirmed || !shown.length ? "AI가 내 기록으로 정리" : "내가 확인한 글"}</span>
+          <button className="btn sm ghost" onClick={() => { setDraft(shown.length ? overview : view); setEditing(true); }}><Icon name="pen" />고치기</button>
+        </div>
+        {view.activity?.trim() && (
+          <div className="story-acts">{view.activity.split(/\s*[/·,]\s*/).filter(Boolean).map((a) => <span key={a}>{a}</span>)}</div>
+        )}
+        <dl className="story-body">
+          {FIELDS.filter(([k]) => k !== "activity" && view[k]?.trim()).map(([k, label]) => (
+            <div key={k}><dt>{label}</dt><dd>{view[k]}</dd></div>
+          ))}
+        </dl>
+      </section>
+    );
+  }
+
   return (
-    <>
+    <section className="story editing">
       <div className="sec-head">
-        <h3>경험 요소</h3>
+        <h3>이 프로젝트 이야기 고치기</h3>
         <button className="btn sm" disabled={gen.pending} onClick={() => gen.run(() => generateOverview(projectId))}>
           <Icon name="rewrite" />{gen.pending ? "기록 읽는 중…" : ai ? "AI로 다시 정리" : "AI로 정리하기"}
         </button>
@@ -91,16 +137,15 @@ export function OverviewTab({ projectId, overview, ai, records }: {
       })}
 
       <div className="modal-actions">
-        {dirty && <button className="btn" onClick={() => setDraft(overview)}>되돌리기</button>}
+        <button className="btn" onClick={() => { setDraft(overview); setEditing(false); }}>취소</button>
         <button
           className="btn primary"
-          disabled={!(dirty || unconfirmed) || save.pending}
-          onClick={() => save.run(() => saveOverview(projectId, draft))}
+          disabled={save.pending}
+          onClick={() => save.run(() => saveOverview(projectId, draft), () => setEditing(false))}
         >
-          {save.pending ? "저장 중…" : "확인하고 저장"}
+          {save.pending ? "저장 중…" : "저장"}
         </button>
       </div>
-      <TodoList todoKey={"project:" + projectId} title="이 프로젝트에서 해야 할 일" />
-    </>
+    </section>
   );
 }
