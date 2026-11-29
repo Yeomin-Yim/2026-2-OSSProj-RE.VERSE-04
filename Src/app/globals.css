@@ -1020,29 +1020,29 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .lm .next-btn small.lm-adm-s{white-space:nowrap;flex:none}
 
 /* ───── 거캠 가져오기: 백그라운드 진행 칩 (D038) ───── */
-.imp-chip{position:fixed;right:20px;bottom:20px;z-index:60;display:flex;align-items:center;gap:10px;min-width:248px;max-width:320px;padding:11px 14px 13px;border-radius:14px;background:#fff;border:1px solid var(--line);box-shadow:0 10px 30px rgba(27,42,74,.14);color:var(--navy);text-decoration:none;overflow:hidden;animation:impChipIn .35s cubic-bezier(.2,.8,.2,1)}
-.imp-chip:hover{border-color:var(--lav-line)}
-.imp-chip:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
-.imp-chip-t{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
-.imp-chip-t b{font-size:12.5px}
-.imp-chip-t small{font-size:11px;color:var(--sub)}
-.imp-chip-ico{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--lav);color:var(--primary)}
-.imp-chip-ico.spin{background:none;border:3px solid var(--lav);border-top-color:var(--primary);width:22px;height:22px;margin:3px;animation:impSpin .9s linear infinite}
-.imp-chip-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:#EEF2F9}
-.imp-chip-bar i{display:block;height:100%;background:var(--primary);transition:width .6s ease}
-.imp-chip-bar i.indet{background:linear-gradient(90deg,#DCE6F7 0%,var(--primary) 50%,#DCE6F7 100%);background-size:200% 100%;animation:impSlide 1.4s linear infinite}
-.imp-chip.ready{background:var(--navy);color:#fff;border-color:var(--navy)}
-.imp-chip.ready .imp-chip-t small{color:rgba(255,255,255,.72)}
-.imp-chip.ready .imp-chip-ico{background:var(--yellow);color:var(--navy)}
-.imp-chip.ready > svg{color:rgba(255,255,255,.8)}
-.imp-chip.pop{animation:impPop .5s cubic-bezier(.2,1.4,.4,1)}
+.imp-float{position:fixed;right:20px;bottom:20px;z-index:60;display:flex;align-items:center;gap:10px;min-width:248px;max-width:320px;padding:11px 14px 13px;border-radius:14px;background:#fff;border:1px solid var(--line);box-shadow:0 10px 30px rgba(27,42,74,.14);color:var(--navy);text-decoration:none;overflow:hidden;animation:impChipIn .35s cubic-bezier(.2,.8,.2,1)}
+.imp-float:hover{border-color:var(--lav-line)}
+.imp-float:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.imp-float-t{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.imp-float-t b{font-size:12.5px}
+.imp-float-t small{font-size:11px;color:var(--sub)}
+.imp-float-ico{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--lav);color:var(--primary)}
+.imp-float-ico.spin{background:none;border:3px solid var(--lav);border-top-color:var(--primary);width:22px;height:22px;margin:3px;animation:impSpin .9s linear infinite}
+.imp-float-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:#EEF2F9}
+.imp-float-bar i{display:block;height:100%;background:var(--primary);transition:width .6s ease}
+.imp-float-bar i.indet{background:linear-gradient(90deg,#DCE6F7 0%,var(--primary) 50%,#DCE6F7 100%);background-size:200% 100%;animation:impSlide 1.4s linear infinite}
+.imp-float.ready{background:var(--navy);color:#fff;border-color:var(--navy)}
+.imp-float.ready .imp-float-t small{color:rgba(255,255,255,.72)}
+.imp-float.ready .imp-float-ico{background:var(--yellow);color:var(--navy)}
+.imp-float.ready > svg{color:rgba(255,255,255,.8)}
+.imp-float.pop{animation:impPop .5s cubic-bezier(.2,1.4,.4,1)}
 @keyframes impChipIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @keyframes impPop{0%{transform:scale(.9)}60%{transform:scale(1.04)}100%{transform:none}}
 @keyframes impSpin{to{transform:rotate(360deg)}}
 @keyframes impSlide{to{background-position:-200% 0}}
-@media (prefers-reduced-motion:reduce){.imp-chip,.imp-chip.pop,.imp-chip-ico.spin,.imp-chip-bar i.indet{animation:none}}
-@media (max-width:600px){.imp-chip{left:12px;right:12px;bottom:12px;max-width:none}}
+@media (prefers-reduced-motion:reduce){.imp-float,.imp-float.pop,.imp-float-ico.spin,.imp-float-bar i.indet{animation:none}}
+@media (max-width:600px){.imp-float{left:12px;right:12px;bottom:12px;max-width:none}}
 .imp-bg{margin:14px 0 4px;padding:14px 16px;border-radius:12px;background:var(--lav);line-height:1.6}
 .imp-bg b{display:block;font-size:14px;color:var(--navy)}
 .imp-bg p{margin:2px 0 0;font-size:12.5px;color:var(--sub)}
-.imp-chip .imp-chip-t b{color:inherit}
+.imp-float .imp-float-t b{color:inherit}

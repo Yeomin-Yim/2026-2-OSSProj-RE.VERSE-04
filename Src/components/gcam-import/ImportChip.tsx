@@ -1,6 +1,6 @@
 "use client";
 
-// 거캠 가져오기 진행 칩 (D038): 앱 어디에 있든 오른쪽 아래에 "회고록 읽는 중 · 24/60쪽" → "다 읽었어요 · 확인하기".
+// 거캠 가져오기 진행 칩 (D038). 클래스는 imp-float — DraftEditor 의 .imp-chip(과목 칩)과 겹치지 않게: 앱 어디에 있든 오른쪽 아래에 "회고록 읽는 중 · 24/60쪽" → "다 읽었어요 · 확인하기".
 // 읽기·묶기는 서버가 백그라운드로 한다. 칩은 4초마다 상태만 묻고(pollImport), 서버 일꾼이 멈춰 있으면 그 요청이 다시 돌린다.
 // 숫자는 서버가 저장한 pages_done / page_count 만 보여 준다 (지어내지 않는다).
 
@@ -65,21 +65,21 @@ export function ImportChip({ initial }: { initial: ImportBrief | null }) {
 
   if (brief.status === "ready") {
     return (
-      <Link href="/projects?import=open" className={"imp-chip ready" + (justDone ? " pop" : "")} role="status" aria-live="polite">
-        <span className="imp-chip-ico"><Icon name="check" /></span>
-        <span className="imp-chip-t"><b>회고록을 다 읽었어요</b><small>확인하고 저장하기</small></span>
+      <Link href="/projects?import=open" className={"imp-float ready" + (justDone ? " pop" : "")} role="status" aria-live="polite">
+        <span className="imp-float-ico"><Icon name="check" /></span>
+        <span className="imp-float-t"><b>회고록을 다 읽었어요</b><small>확인하고 저장하기</small></span>
         <Icon name="chevR" />
       </Link>
     );
   }
   return (
-    <Link href="/projects?import=open" className="imp-chip" role="status" aria-live="polite" title="진행 상황 보기">
-      <span className="imp-chip-ico spin" aria-hidden="true" />
-      <span className="imp-chip-t">
+    <Link href="/projects?import=open" className="imp-float" role="status" aria-live="polite" title="진행 상황 보기">
+      <span className="imp-float-ico spin" aria-hidden="true" />
+      <span className="imp-float-t">
         <b>{grouping ? "프로젝트로 묶는 중" : "회고록 읽는 중"}</b>
         <small>{grouping ? "거의 다 됐어요 · 1분 안쪽" : total ? `${done} / ${total}쪽` : "쪽수 확인 중"} · 다른 거 해도 돼요</small>
       </span>
-      <span className="imp-chip-bar" aria-hidden="true"><i style={{ width: `${grouping ? 100 : pct}%` }} className={grouping ? "indet" : ""} /></span>
+      <span className="imp-float-bar" aria-hidden="true"><i style={{ width: `${grouping ? 100 : pct}%` }} className={grouping ? "indet" : ""} /></span>
     </Link>
   );
 }
