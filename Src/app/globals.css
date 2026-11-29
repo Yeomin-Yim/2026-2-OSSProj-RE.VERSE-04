@@ -1141,3 +1141,4 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .lg-hint{margin:0 0 12px;font-size:12.5px;line-height:1.6;color:var(--ivory-dim)}
 /* D051: 형식 카드 한 줄 사실 */
 .type-card.tpl .tpl-meta{margin-top:auto;padding-top:10px;font-size:12px;color:var(--sub)}
+.proj-meta span{white-space:nowrap}

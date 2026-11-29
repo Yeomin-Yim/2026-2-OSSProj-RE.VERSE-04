@@ -28,7 +28,6 @@ export function Sidebar() {
           </Link>
         ))}
       </nav>
-      <div className="side-foot">RE:Cord 웹 서비스<br />기록은 내 계정에 저장돼요.</div>
     </aside>
   );
 }

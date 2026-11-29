@@ -162,7 +162,8 @@ function ProjItemBody({ p }: { p: ProjectRow }) {
       {pending && <span className="proj-item-pending" aria-hidden="true" />}
       <span>
         <b>{p.title}</b>
-        <small>{p.end_date || p.start_date ? `${ym(p.start_date)}${p.end_date ? "–" + ym(p.end_date) : ""} · ` : ""}자료 {p.record_count}</small>
+        {/* 조각 단위로만 줄바꿈: "자 / 료 9" 처럼 글자 중간에서 끊기지 않게 (D052) */}
+        <small className="proj-meta">{p.end_date || p.start_date ? <span>{`${ym(p.start_date)}${p.end_date ? "–" + ym(p.end_date) : ""}`} · </span> : null}<span>자료 {p.record_count}</span></small>
       </span>
       <Icon name="chevR" />
     </>
