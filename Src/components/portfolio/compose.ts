@@ -124,9 +124,36 @@ const firstSentence = (t: string | undefined) => (t ? splitText(t)[0] ?? "" : ""
 /** 문장 맨 앞의 이음말. 기록 중간에서 떼어 온 문장이라 표지·소개 첫 문장으로 쓰면 어색하다 (D045 e2e: "그리고 프로토타입을…") */
 const LEAD_CONJ = /^(그리고|그래서|그런데|그러나|하지만|또한|또|그러면서|그러다가|그래도|그러니까|게다가|한편)[,\s]+/u;
 
+/**
+ * 자동으로 채운 글을 권장 분량에 맞춘다 (D047): 문장 단위로 limit 자 안에서 앞에서부터. 첫 문장은 늘 남긴다.
+ * AI 초안이 권장의 2~3배라 '간단형 1쪽'이 2쪽이 되던 문제. 학생이 고친 글에는 쓰지 않는다.
+ */
+export function fitToLength(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const paras = text.split(/\n{2,}/);
+  const out: string[] = [];
+  let len = 0;
+  for (const para of paras) {
+    const kept: string[] = [];
+    for (const sent of splitText(para).map(norm).filter(Boolean)) {
+      if (len > 0 && len + sent.length > limit) break;
+      kept.push(sent);
+      len += sent.length + 1;
+    }
+    if (kept.length) out.push(kept.join(" "));
+    if (len >= limit) break;
+  }
+  return out.join("\n\n") || text;
+}
+
+/** 항목별 권장 글자 수 */
+const SOFT: Partial<Record<string, number>> = {};
+
 /** 소개에 쓸 첫 문장: 이음말로 시작하지 않는 첫 문장, 없으면 첫 문장에서 이음말을 뗀다 */
 export function introSentence(t: string | undefined): string {
-  const list = t ? splitText(t).map(norm).filter(Boolean) : [];
+  // 기록 원문 발췌에 붙어 오는 따옴표·쉼표 찌꺼기(", "," 등)를 걷어 낸다
+  const tidy = (x: string) => x.replace(/["“”]\s*,\s*["“”]/g, ", ").replace(/["“”]/g, "").replace(/\s+/g, " ").trim();
+  const list = t ? splitText(t).map((x) => tidy(norm(x))).filter((x) => x.length >= 8) : [];
   const clean = list.find((x) => !LEAD_CONJ.test(x));
   return clean ?? (list[0] ? list[0].replace(LEAD_CONJ, "") : "");
 }
@@ -224,7 +251,7 @@ export function fillMissing(
       const extra = SUPP[k].flatMap((re) => pickSentences(source.records, re, used, max, isReflect(re) ? undefined : REFLECT)).slice(0, max);
       if (extra.length) hit = [hit[0] + "\n\n" + extra.join("\n"), (hit[1] + "+record") as Origin];
     }
-    cur[k] = hit ? hit[0] : "";
+    cur[k] = hit ? fitToLength(hit[0], Math.round((SOFT[k] ?? 9999) * 1.3)) : "";
     if (hit) cur._src![k] = hit[1];
     else delete cur._src![k];
   }
@@ -337,3 +364,5 @@ export function profileFromRecords(sources: PortfolioSource[], content: ContentM
   const aspiration = sources.flatMap((p) => pickSentences(p.records, RE.next, used, 2)).slice(0, 4).join("\n");
   return { motivation, aspiration };
 }
+
+for (const d of [...SIMPLE_SECTIONS, ...DETAILED_SECTIONS]) SOFT[d.key] = d.soft;

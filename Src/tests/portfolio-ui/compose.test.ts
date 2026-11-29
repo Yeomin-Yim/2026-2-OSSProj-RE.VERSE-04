@@ -156,3 +156,20 @@ test("표지 소개 첫 문장: 이음말로 시작하는 문장은 피하고, �
   assert.equal(introSentence("하지만, 설문을 다시 만들었다."), "설문을 다시 만들었다.");
   assert.equal(introSentence(""), "");
 });
+
+test("자동 초안 분량 맞추기: 문장 단위로 권장 길이 안에서 자르고, 첫 문장은 남긴다", async () => {
+  const { fitToLength } = await import("../../components/portfolio/compose.ts");
+  const t = "첫 문장은 비건 정보 불편을 정리했다. 두 번째 문장은 설문을 만들었다. 세 번째 문장은 인터뷰를 했다. 네 번째 문장은 시안을 만들었다.";
+  const out = fitToLength(t, 40);
+  assert.ok(out.length <= 45, out);
+  assert.ok(out.startsWith("첫 문장은"));
+  assert.ok(!out.includes("네 번째"));
+  assert.equal(fitToLength("짧은 글.", 40), "짧은 글.");
+  const long = "아주 긴 첫 문장 하나만 있는데 이것은 권장 길이를 넘는 문장이지만 첫 문장이라 남겨야 한다.";
+  assert.equal(fitToLength(long, 10), long);
+});
+
+test("표지 소개 첫 문장: 기록 발췌의 따옴표 찌꺼기를 걷어 낸다", async () => {
+  const { introSentence } = await import("../../components/portfolio/compose.ts");
+  assert.equal(introSentence('문제정의 시간에 "비건 정보가 부족하다","레시피가 어렵다"는 의견을 모았다.'), "문제정의 시간에 비건 정보가 부족하다, 레시피가 어렵다는 의견을 모았다.");
+});

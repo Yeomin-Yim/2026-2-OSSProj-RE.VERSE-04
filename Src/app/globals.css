@@ -1161,3 +1161,8 @@ h2,h3,.edit-title,.right-title{font-weight:700}
   .main{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
   .imp-float{bottom:calc(76px + env(safe-area-inset-bottom))}
 }
+
+/* 포트폴리오 편집 칸 정리 (D047) */
+.origin-badge.quiet{background:none;border:0;padding:0;font-weight:500;color:var(--hint);font-size:10.5px}
+.sec-h .sec-refill{margin-left:auto;width:28px;height:28px;color:var(--hint)}
+.sec-h .sec-refill:hover{color:var(--primary)}

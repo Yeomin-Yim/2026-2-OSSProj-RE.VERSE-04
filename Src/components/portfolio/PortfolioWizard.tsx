@@ -299,6 +299,12 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
       aiTargets.forEach((pid, i) => { const r = results[i]; if (typeof r !== "string") merged[pid] = firstDraft(pid, r, merged[pid]); });
       const err = results.find((r): r is string => typeof r === "string");
       putContent(merged);
+      // 표지 소개는 AI 초안이 오기 전 기록 발췌로 먼저 만들어졌다. 학생이 아직 소개를 만든 적 없으면 AI 초안으로 다시 (D047)
+      if (!profile) {
+        const auto = profileFromRecords(nextOrder.map((p) => sources[p]), merged, variant);
+        const next = { ...nextProfile, ...auto };
+        setProfile(next); queue({ profile: next });
+      }
       toast(err ? `AI 초안을 받지 못한 프로젝트는 개요·기록 문장으로 채웠어요 (${err})` : "초안을 준비했어요 · 기록과 다른 곳이 없는지 확인해 주세요");
     } else {
       toast(isP ? "편집을 시작해요 · 이미 쓴 글은 그대로 두었어요" : "활동명·기간·활동내용 초안을 채웠어요");
@@ -439,6 +445,8 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     </span>
   );
   function prompts(keys: [TemplateId, PortfolioSource[]][], live = false) {
+    // 개발자용 지시문은 학생 화면에 보이지 않게 (D047). 주소에 ?dev=1 이면 보인다
+    if (typeof window === "undefined" || !new URLSearchParams(window.location.search).has("dev")) return null;
     return (
       <details className="prompt-box">
         <summary>{live ? "프롬프트 보기 · AI 초안(문제·역할·결과)에 쓰는 지시문" : "프롬프트 보기 · AI 를 연결하면 보낼 지시문 (지금은 AI 미연결)"}</summary>
@@ -529,22 +537,23 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
       <div key={sec.key} className={"sec" + (v.trim() ? "" : " need")}>
         <h4 className="sec-h">
           {sec.no ? <span className="sec-no">{sec.no}</span> : <span className="sec-no sub" aria-hidden="true">·</span>}{sec.label}
-          {origin ? <span className={"origin-badge " + originClass(origin)} title={ORIGIN_HINT[origin]}>{ORIGIN_LABEL[origin]}</span>
-            : v.trim() ? <span className="origin-badge saved" title="이전에 저장한 글이에요.">저장된 글</span>
-            : <span className="origin-badge need">추가 확인 필요</span>}
-          <button className="btn ghost sec-refill" onClick={() => refillSec(pid, sec)} title="개요·기록 원문에서 이 항목을 다시 채워요">기록에서 다시 채우기</button>
+          {/* 출처는 작은 글씨로 (어디서 온 글인지는 신뢰의 근거라 지우지 않는다, D006·D047) */}
+          {origin ? <span className={"origin-badge quiet " + originClass(origin)} title={ORIGIN_HINT[origin]}>{ORIGIN_LABEL[origin]}</span>
+            : v.trim() ? <span className="origin-badge quiet saved" title="이전에 저장한 글이에요.">저장된 글</span>
+            : <span className="origin-badge need">비어 있음</span>}
+          <button className="icon-btn sec-refill" onClick={() => refillSec(pid, sec)} title="기록에서 이 칸을 다시 채우기" aria-label={`${sec.label} 기록에서 다시 채우기`}><Icon name="refresh" /></button>
         </h4>
         <div className="g">{sec.guide}</div>
         <div className="ta">
           {sec.single
             ? <input {...common} onChange={(e) => setSec(pid, sec.key, e.target.value)} />
             : <textarea {...common} rows={sec.rows} onChange={(e) => setSec(pid, sec.key, e.target.value)} />}
-          <span className={"cnt" + (over ? " soft-over" : "")}>{v.length} / 권장 {sec.soft}자</span>
+          <span className={"cnt" + (over ? " soft-over" : "")}>{over ? `${v.length}자 · 권장 ${sec.soft}자` : `${v.length}자`}</span>
         </div>
         {!v.trim() && (
           <div className="need-box">
             <Icon name="info" />
-            <span>기록에서 이 항목의 근거를 찾지 못해 비워 두었어요. <b>추가 확인이 필요해요.</b> 짧게 직접 적거나, <Link href={`/projects/${pid}`}>프로젝트 관리</Link>에서 관련 기록을 더해 주세요.</span>
+            <span>기록에서 찾지 못해 비워 뒀어요. 한두 문장 직접 적거나, <Link href={`/projects/${pid}`}>프로젝트</Link>에 관련 기록을 더해 주세요.</span>
           </div>
         )}
       </div>
@@ -655,20 +664,15 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
           <div className={"card panel edit-card" + (flash ? " flash" : "")}>
             <h3 className="edit-title"><span className="ord-no">{pad(pos + 1)}</span>{s.title}</h3>
             <div className="edit-meta">{period(s)} · <b className="ord-pos">{info.label} · 포트폴리오 {pageNo} · {pos + 1}/{order.length}번째 프로젝트</b></div>
-            <div className="draft-banner" role="note">
-              <Icon name="sparkle" />
-              <div>
-                <b>기존 프로젝트 기록을 바탕으로 초안을 준비했어요. 내용을 확인하고 자유롭게 수정해 보세요.</b>
-              </div>
-            </div>
             {legacy.has(cur) && (
               <div className="need-box" style={{ marginBottom: 8 }}>
                 <span><b>예전에 만든 초안이에요.</b> 지금 구성(상세형 목표·의사결정, 간단형 배운 점 등)으로 기록을 더 활용하려면 <b>초안 다시 만들기</b>를 눌러 주세요. 직접 고친 항목은 그대로 둬요.</span>
               </div>
             )}
             <div className="draft-tools">
-              <span className={"len-meter" + (len > info.target ? " over" : "")}>
-                지금 약 {len.toLocaleString()}자 · {info.pages} 권장 {info.target.toLocaleString()}자 안팎{empty ? ` · 추가 확인 필요 ${empty}개` : ""}
+              <span className={"len-meter" + (len > info.target * 1.2 ? " over" : "")}>
+                {len > info.target * 1.2 ? `조금 길어요 · ${info.pages}에 맞추려면 ${Math.round((len - info.target) / 10) * 10}자쯤 줄여 보세요` : `${info.pages}에 알맞은 분량이에요`}
+                {empty ? ` · 비어 있는 칸 ${empty}개` : ""}
               </span>
               <button className="btn sm" disabled={drafting} onClick={() => redraft(cur)}>
                 {drafting ? <><span className="spinner" />새 초안을 쓰는 중…</> : <><Icon name="sparkle" />초안 다시 만들기</>}
