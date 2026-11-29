@@ -7,7 +7,6 @@ import { useState } from "react";
 import { noteDate } from "@/components/explore/NoteDock";
 import type { GraphNote } from "@/lib/server/student/notes";
 import Link from "next/link";
-import { ImportModal } from "@/components/gcam-import/ImportModal";
 import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
 import { AddNoteModal, type AddKind } from "./AddNoteModal";
@@ -56,7 +55,7 @@ export function ProjectsView(props: Props) {
   const gnotesOf = (pid: string) => props.graphNotes.filter((n) => n.project_ids.includes(pid));
   const myNotes = [...gnotesOf(project.id)].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
   const TABS: [TabKey, string][] = [["files", "자료"], ["gnotes", "연결 노트" + (myNotes.length ? " " + myNotes.length : "")], ["overview", "개요"], ["result", "결과"]];
-  const [modal, setModal] = useState<"new" | "edit" | "note" | "import" | null>(null);
+  const [modal, setModal] = useState<"new" | "edit" | "note" | null>(null);
   const [addKind, setAddKind] = useState<AddKind>("file");
   const openAdd = (kind: AddKind) => { setAddKind(kind); setModal("note"); };
 
@@ -65,18 +64,9 @@ export function ProjectsView(props: Props) {
     <NoteList records={list} empty={empty} userName={props.userName} tagInfo={props.tagInfo} projects={projects} />
   );
 
+  // 바깥 .page 와 머리('프로젝트 관리')는 projects/layout.tsx 에 있다 (D032)
   return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <h1 className="title">프로젝트 관리</h1>
-          <p className="subtitle">프로젝트를 고르고 기록을 모아요.</p>
-        </div>
-        <button className="btn" onClick={() => setModal("import")}>
-          <Icon name="upload" /> 거캠 회고록 가져오기
-        </button>
-      </div>
-
+    <>
       <div className="proj-grid">
         {/* 왼쪽: 프로젝트 목록 */}
         <div className="card panel">
@@ -191,9 +181,6 @@ export function ProjectsView(props: Props) {
       {modal === "new" && <ProjectModal onClose={() => setModal(null)} />}
       {modal === "edit" && <ProjectModal project={project} onClose={() => setModal(null)} />}
       {modal === "note" && <AddNoteModal projectId={project.id} initialKind={addKind} onClose={() => setModal(null)} />}
-      {modal === "import" && (
-        <ImportModal myProjects={projects.map(({ id, title }) => ({ id, title }))} onClose={() => setModal(null)} />
-      )}
-    </div>
+    </>
   );
 }

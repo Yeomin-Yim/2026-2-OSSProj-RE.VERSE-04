@@ -330,7 +330,15 @@
 .nav-dot{width:6px;height:6px;border-radius:50%;background:var(--primary);margin-left:auto;animation:dotpulse .8s ease-in-out infinite alternate}
 @keyframes dotpulse{from{opacity:.3}to{opacity:1}}
 /* 화면이 나타날 때 */
-main>.page{animation:pagein .22s ease-out backwards} /* both 로 두면 끝난 뒤에도 transform 이 남아 안쪽 팝업(fixed)이 화면이 아닌 페이지 기준으로 떠서 위·아래로 치우친다 */
+/* 탭 이동 (D031): 머리(제목·부제·탭)는 그대로 두고, 그 아래 내용만 투명도로 부드럽게.
+   로딩 화면과 실제 화면의 머리를 같게 그려서, 바뀌어도 제목이 움직이지 않는다.
+   transform 을 쓰지 않는다 — 끝난 뒤 남은 transform 이 안쪽 팝업(fixed) 기준을 바꾸는 문제(D017) 방지 */
+main>.page>:not(.page-head):not(.pf-top):not(nav){animation:contentin .3s var(--ease-out) both}
+/* 로딩 장면은 조금 늦게: 빨리 끝나는 로딩에서 장면이 깜빡 보였다 사라지지 않게 */
+/* 선택자를 위 규칙보다 강하게(:not 두 개): 그렇지 않으면 위 규칙에 가려 지연이 적용되지 않는다 (D032) */
+main>.page>.load-scene:not(.page-head):not(.pf-top){animation:contentin .35s var(--ease-out) .15s both}
+@keyframes contentin{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){main>.page>*{animation:none!important}}
 @keyframes pagein{from{opacity:0;transform:translateY(6px)}}
 .tab-pane{animation:fadein .18s ease-out both}
 @keyframes fadein{from{opacity:0}}

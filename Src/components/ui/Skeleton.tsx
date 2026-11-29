@@ -1,3 +1,5 @@
+import { SceneHold } from "./SceneHold";
+
 /**
  * 화면을 불러오는 동안 보여 주는 뼈대 (loading.tsx 에서 쓴다).
  * 실제 화면과 같은 자리에 회색 상자를 둬서, 내용이 들어올 때 화면이 덜컥거리지 않게 한다.
@@ -77,6 +79,8 @@ const TIPS: Record<SceneKind, string[]> = {
 export function LoadingScene({ kind, message, sub }: { kind: SceneKind; message: string; sub?: string }) {
   return (
     <div className={"load-scene " + kind} role="status" aria-live="polite">
+      {/* 일찍 끝나도 최소 0.8초는 보이게 (D033) */}
+      <SceneHold />
       <div className="scene-stage"><SceneArt kind={kind} /></div>
       <div className="scene-text">
         <b>{message}</b>
@@ -87,27 +91,40 @@ export function LoadingScene({ kind, message, sub }: { kind: SceneKind; message:
   );
 }
 
-export function PageSkeleton({ title, layout, message = "자료를 불러오고 있어요.", sub, scene }: { title: string; layout: "projects" | "graph" | "cards" | "steps"; message?: string; sub?: string; scene?: SceneKind }) {
+/**
+ * 화면 로딩 (D031): 머리(제목·부제)는 실제 화면과 같은 모양·자리로 그려, 실제 화면으로 바뀔 때 움직이지 않게 한다.
+ * 그 아래에는 로딩 장면만. 실제 배치와 다른 회색 상자는 오히려 어색해서, 장면이 있으면 그리지 않는다.
+ */
+export function PageSkeleton({ title, subtitle, crumb, className, layout, message = "자료를 불러오고 있어요.", sub, scene }: {
+  title: string; subtitle?: string; crumb?: boolean; className?: string;
+  layout: "projects" | "graph" | "cards" | "steps"; message?: string; sub?: string; scene?: SceneKind;
+}) {
   return (
-    <div className="page" aria-busy="true" aria-label={`${title} 불러오는 중`}>
-      <div className="page-head">
-        <div>
-          <h1 className="title">{title}</h1>
-          {!scene && <LoadingState message={message} sub={sub} />}
+    <div className={"page" + (className ? " " + className : "")} aria-busy="true" aria-label={`${title} 불러오는 중`}>
+      {crumb ? (
+        // 포트폴리오: 실제 화면의 맨 위 줄과 같게 (단계마다 제목이 달라 큰 제목 대신 이 줄이 고정된다)
+        <div className="pf-top"><div className="crumb"><b>RE:Cord</b> &nbsp;›&nbsp; {title}</div></div>
+      ) : (
+        <div className="page-head">
+          <div>
+            <h1 className="title">{title}</h1>
+            {subtitle && <p className="subtitle">{subtitle}</p>}
+            {!scene && <LoadingState message={message} sub={sub} />}
+          </div>
         </div>
-      </div>
+      )}
       {scene && <LoadingScene kind={scene} message={message} sub={sub} />}
-      {layout === "projects" && (
-        <div className={"proj-grid" + (scene ? " skel-faded" : "")}>
+      {!scene && layout === "projects" && (
+        <div className="proj-grid">
           <div className="card panel skel-col">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} h={44} r={10} />)}</div>
           <div className="card panel skel-col"><Skeleton w="45%" h={20} /><Skeleton w="70%" h={12} />{[0, 1, 2, 3].map((i) => <Skeleton key={i} h={54} r={10} />)}</div>
           <div className="card panel skel-col">{[0, 1, 2].map((i) => <Skeleton key={i} h={70} r={10} />)}</div>
         </div>
       )}
-      {layout === "graph" && <div className={"card skel-graph" + (scene ? " skel-faded" : "")}><Skeleton w={160} h={160} r={80} /></div>}
-      {layout === "cards" && <div className={"skel-cards" + (scene ? " skel-faded" : "")}>{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} h={120} r={12} />)}</div>}
-      {layout === "steps" && (
-        <div className={"card panel skel-col" + (scene ? " skel-faded" : "")}><Skeleton w="35%" h={18} />{[0, 1, 2].map((i) => <Skeleton key={i} h={80} r={12} />)}</div>
+      {!scene && layout === "graph" && <div className="card skel-graph"><Skeleton w={160} h={160} r={80} /></div>}
+      {!scene && layout === "cards" && <div className="skel-cards">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} h={120} r={12} />)}</div>}
+      {!scene && layout === "steps" && (
+        <div className="card panel skel-col"><Skeleton w="35%" h={18} />{[0, 1, 2].map((i) => <Skeleton key={i} h={80} r={12} />)}</div>
       )}
     </div>
   );
