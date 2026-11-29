@@ -24,6 +24,14 @@ PDF는 글자 없이 이미지로만 되어 있어서, OpenAI로 글자를 읽�
 
 아래 '화면에서 쓰는 순서'의 반복 호출(stepImport 루프)은 백그라운드 일꾼 안에서 그대로 쓰인다.
 
+## 검토 없이 자동 저장 (2026-11-30, 판단기록 D039)
+
+- 다 읽으면(ready, `draft.auto`) 일꾼이 바로 `autoSave` → `placeUnsure`(애매한 노트: 첫 후보가 이번 초안의 프로젝트면 거기, 아니면 '일반 활동') → `confirmImport`.
+- 결과는 `draft.result`(새 칸 없음): 프로젝트별 노트 수, 확인할 노트(`asks`, 화면은 2개씩), 되돌리기용 `created_record_ids`·`created_project_ids`·`updated_from`.
+- `answerAsk`(고른 프로젝트로 옮김) · `markSeen`(칩 내림) · `undoImport`(새로 만든 노트·빈 새 프로젝트 삭제, 갱신한 노트는 전 버전으로) · `discardImport`(예전에 읽어 두고 저장 안 한 것 버리기).
+- 다시 가져오기 안전장치: 같은 칸 키라도 글이 거의 같으면(OCR 차이, `nearlySame`) 새 버전을 만들지 않고, 전혀 다르면(겹침 0.5 미만, 다른 학생의 같은 날 회고록 등) 덮어쓰지 않고 새 노트로 둔다.
+- 화면에서 쓰던 검토 편집기(DraftEditor)는 지웠다. 아래 '초안 모양'은 서버 안에서 그대로 쓰인다.
+
 ## 화면에서 쓰는 순서
 
 서버 액션은 `app/(app)/projects/importActions.ts`에 있습니다. 모두 `{ ok: true, ... }` 또는 `{ ok: false, message }`를 돌려줍니다.

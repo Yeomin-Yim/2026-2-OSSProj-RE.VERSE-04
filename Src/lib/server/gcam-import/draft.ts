@@ -36,6 +36,29 @@ export interface Draft {
   /** 학생의 기존 '일반 활동' 프로젝트. null 이면 확정할 때 새로 만든다 */
   general_project_id: string | null;
   excluded: { unit_ids: string[]; reason: string }[];
+  /** 이 버전부터 만든 초안: 다 읽으면 검토 없이 자동 저장한다 (D039). 없으면 예전 초안 → 학생이 저장/버리기 */
+  auto?: boolean;
+  /** 저장 결과 (D039). 새 칸 없이 draft 안에 둔다 */
+  result?: ImportResult;
+}
+
+/** 저장 결과: 결과 창 · 확인할 노트 · 되돌리기에 쓴다 */
+export interface ImportResult {
+  created: number;
+  updated: number;
+  unchanged: number;
+  kept: number;
+  /** 이번 가져오기로 노트가 들어간 프로젝트 (노트 많은 순) */
+  projects: { id: string; title: string; notes: number; isNew: boolean }[];
+  /** 학생에게 확인할 노트 (애매해서 코드가 자리를 골라 둔 것) */
+  asks: { record_id: string; title: string; question: string; current: string; options: { id: string; title: string }[]; answered?: boolean }[];
+  /** 되돌리기: 이번에 새로 만든 것만 지운다 */
+  created_record_ids: string[];
+  created_project_ids: string[];
+  /** 이번에 본문이 바뀌어 새 버전을 만든 기록과 그 전 버전 (되돌리기용) */
+  updated_from?: { id: string; version: number; hash: string | null }[];
+  seen?: boolean;
+  undone?: boolean;
 }
 
 /**
