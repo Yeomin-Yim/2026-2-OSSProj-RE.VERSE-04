@@ -31,6 +31,8 @@ interface Props {
   userName: string;
   graphNotes: GraphNote[];
   initialTab?: TabKey;
+  /** 검색 결과에서 왔으면 이 자료 창을 바로 연다 (?record=, D034) */
+  openRecord?: string;
 }
 
 
@@ -50,7 +52,7 @@ export function ProjectsView(props: Props) {
   );
   const { projects, project, records, overview } = props;
   const toast = useToast();
-  const [tab, setTab] = useState<TabKey>(props.initialTab ?? "files");
+  const [tab, setTab] = useState<TabKey>(props.openRecord ? "files" : props.initialTab ?? "files");
   // 연결 그래프에서 이 프로젝트에 연결한 노트 (graph_notes)
   const gnotesOf = (pid: string) => props.graphNotes.filter((n) => n.project_ids.includes(pid));
   const myNotes = [...gnotesOf(project.id)].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
@@ -60,8 +62,8 @@ export function ProjectsView(props: Props) {
   const openAdd = (kind: AddKind) => { setAddKind(kind); setModal("note"); };
 
   const oldestFirst = [...records].reverse();
-  const noteList = (list: RecordView[], empty: string) => (
-    <NoteList records={list} empty={empty} userName={props.userName} tagInfo={props.tagInfo} projects={projects} />
+  const noteList = (list: RecordView[], empty: string, openId?: string) => (
+    <NoteList records={list} empty={empty} userName={props.userName} tagInfo={props.tagInfo} projects={projects} openId={openId} />
   );
 
   // 바깥 .page 와 머리('프로젝트 관리')는 projects/layout.tsx 에 있다 (D032)
@@ -122,7 +124,7 @@ export function ProjectsView(props: Props) {
                   <button className="btn ghost" onClick={() => openAdd("link")}>링크 · 메모</button>
                 </div>
               </div>
-              {noteList(records, "아직 자료가 없어요.")}
+              {noteList(records, "아직 자료가 없어요.", props.openRecord)}
             </>
           )}
           {tab === "gnotes" && (

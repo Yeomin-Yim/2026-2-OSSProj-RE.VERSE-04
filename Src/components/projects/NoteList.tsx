@@ -18,13 +18,15 @@ interface Props {
   tagInfo?: TagInfo;
   /** 옮길 수 있는 내 프로젝트 목록. 없으면 '옮기기' 메뉴를 숨긴다 */
   projects?: ProjectRow[];
+  /** 처음부터 열어 둘 자료 (검색 결과 → ?record=, D034) */
+  openId?: string;
 }
 
 /** 자료 목록: 제목 · 유형 · 날짜 (내용 미리보기는 자료를 눌러 연 창에서). 한 줄마다 ⋮ 메뉴(내용 보기 · 결과물 표시 · 다른 프로젝트로 옮기기 · 삭제)가 있다. */
-export function NoteList({ records, empty, userName, projects }: Props) {
+export function NoteList({ records, empty, userName, projects, openId }: Props) {
   const { pending, run } = useAction();
   const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null);
-  const [viewId, setViewId] = useState<string | null>(null);
+  const [viewId, setViewId] = useState<string | null>(openId ?? null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [moveId, setMoveId] = useState<string | null>(null);
 

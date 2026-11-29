@@ -15,7 +15,7 @@ export default async function ProjectPage({ params, searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
-  const { tab } = await searchParams;
+  const { tab, record } = await searchParams;
   const { supabase } = await requireUser();
 
   // 서로 기다릴 필요가 없는 조회는 한꺼번에 보낸다
@@ -48,7 +48,7 @@ export default async function ProjectPage({ params, searchParams }: {
   return (
     <StudentProvider initialScraps={scraps} initialTodos={todos}>
     <ProjectsView
-      key={id}
+      key={typeof record === "string" ? `${id}:${record}` : id}
       projects={projects}
       project={project}
       records={records}
@@ -60,6 +60,7 @@ export default async function ProjectPage({ params, searchParams }: {
       tagInfo={tagInfo}
       userName={userName}
       graphNotes={graphNotes}
+      openRecord={typeof record === "string" ? record : undefined}
       initialTab={tab === "gnotes" || tab === "overview" || tab === "result" ? tab : "files"}
     />
     </StudentProvider>
