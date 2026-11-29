@@ -977,3 +977,8 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .search-hit{display:flex;flex-direction:column;min-width:0;gap:1px}
 .search-hit > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .search-hit small{font-size:11px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 프로젝트 사이 이동 중 (D036): 로딩 장면 대신 누른 줄을 바로 선택 모양으로 */
+.proj-item:has(.proj-item-pending){background:var(--lav);border-color:var(--lav-line)}
+.proj-item:has(.proj-item-pending) b{color:var(--primary)}
+.proj-item-pending{display:none}

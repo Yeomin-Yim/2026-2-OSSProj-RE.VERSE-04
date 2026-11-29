@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { noteDate } from "@/components/explore/NoteDock";
 import type { GraphNote } from "@/lib/server/student/notes";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
 import { AddNoteModal, type AddKind } from "./AddNoteModal";
@@ -43,11 +43,7 @@ export function ProjectsView(props: Props) {
   const [showOther, setShowOther] = useState(() => groups.other.some((p) => p.id === props.project.id));
   const item = (p: ProjectRow) => (
     <Link key={p.id} href={`/projects/${p.id}`} className={"proj-item" + (p.id === props.project.id ? " sel" : "")}>
-      <span>
-        <b>{p.title}</b>
-        <small>{p.end_date || p.start_date ? `${ym(p.start_date)}${p.end_date ? "–" + ym(p.end_date) : ""} · ` : ""}자료 {p.record_count}</small>
-      </span>
-      <Icon name="chevR" />
+      <ProjItemBody p={p} />
     </Link>
   );
   const { projects, project, records, overview } = props;
@@ -183,6 +179,24 @@ export function ProjectsView(props: Props) {
       {modal === "new" && <ProjectModal onClose={() => setModal(null)} />}
       {modal === "edit" && <ProjectModal project={project} onClose={() => setModal(null)} />}
       {modal === "note" && <AddNoteModal projectId={project.id} initialKind={addKind} onClose={() => setModal(null)} />}
+    </>
+  );
+}
+
+/**
+ * 프로젝트 목록 한 줄의 내용. 다른 프로젝트로 옮길 때는 로딩 장면 없이 지금 화면이 남아 있다가 바뀌므로 (D036),
+ * 누른 줄을 바로 선택된 모양으로 바꿔 눌렸다는 것만 알린다 (모션 없음).
+ */
+function ProjItemBody({ p }: { p: ProjectRow }) {
+  const { pending } = useLinkStatus();
+  return (
+    <>
+      {pending && <span className="proj-item-pending" aria-hidden="true" />}
+      <span>
+        <b>{p.title}</b>
+        <small>{p.end_date || p.start_date ? `${ym(p.start_date)}${p.end_date ? "–" + ym(p.end_date) : ""} · ` : ""}자료 {p.record_count}</small>
+      </span>
+      <Icon name="chevR" />
     </>
   );
 }
