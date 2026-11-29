@@ -375,4 +375,4 @@
 - 확인 방법: `npm test`(새 tests/search), `npx tsc --noEmit`, `npm run build`
 - 결과: `npm test` 107/107 통과(새 tests/search 5개), `npx tsc --noEmit` 통과, `npm run build` 통과(리눅스 VM 이라 Src 사본에서 `npm ci` 후 빌드 — 저장소 node_modules 는 Windows 설치본). 속도: 실제 거캠 OCR 결과(말차 1·2학기, zz_local)를 3배로 늘린 60자료 색인에서 검색 1회 약 2ms. 예측대로 '발표' 검색에 '자료 내용' 발췌가 뜬다. 다만 이 VM 에서는 Supabase 에 접속이 안 돼(EAI_AGAIN) 시드 계정 실제 화면·`?record=` 열림은 아직 눈으로 못 봤다 → 다음에 dev 서버 + shot.mjs 로 확인할 것.
 - 함께 바꾼 것: `/projects/[id]?record=<rid>` 면 자료 탭으로 열고 그 자료 창을 띄운다(`NoteList openId`). 같은 프로젝트의 다른 자료로 검색 이동해도 창이 바뀌도록 `ProjectsView` key 에 record 를 넣었다. 결과 탭 목록에는 openId 를 주지 않는다(탭을 바꿀 때 창이 다시 뜨지 않게). 키보드: ↑↓ 고르기, Enter 이동, Esc 닫기.
-- 커밋: 9a33e6c
+- 커밋: 5164130
