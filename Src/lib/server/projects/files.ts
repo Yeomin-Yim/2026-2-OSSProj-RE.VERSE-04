@@ -7,6 +7,9 @@ import { extractText, getDocumentProxy } from "unpdf";
 import mammoth from "mammoth";
 import type { Db } from "../auth";
 import { createRecord } from "./records";
+import { readImages } from "./readImage";
+import { scannedPageJpegs } from "../gcam-import/ocr";
+import { OCR_MAX_PAGES, ocrPlan, tidyOcrText } from "../../core/projects/ocrPlan";
 
 const BUCKET = "records";
 /** record_versions 의 제약과 같다 (쪽수 0007, 글자 수 0001) */
@@ -81,14 +84,25 @@ export async function fileUrl(db: Db, recordId: string) {
   return data.signedUrl;
 }
 
-/** 파일 → 글. 사진은 글 없음 */
+/** 파일 → 글. 사진·스캔 PDF 는 글자 읽기(OCR)로 (D049). 글자 읽기가 실패해도 파일 저장은 막지 않는다 */
 export async function extract(bytes: Uint8Array, ext: Ext): Promise<{ text: string; pages: number | null; note?: string }> {
-  if (TYPES[ext].kind === "photo") return { text: "", pages: null };
+  const kind = TYPES[ext].kind;
+  if (kind === "photo") {
+    const plan = ocrPlan({ kind, ext, bytes: bytes.length, pages: null, textLength: 0 });
+    if (!plan.ocr) return { text: "", pages: null, note: plan.note };
+    const text = await readImages([{ mime: TYPES[ext].mime, base64: Buffer.from(bytes).toString("base64") }]).then(tidyOcrText).catch((e) => {
+      console.error("사진 글자 읽기 실패:", e instanceof Error ? e.message : e);
+      return null;
+    });
+    if (text === null) return { text: "", pages: null, note: "사진의 글자를 읽지 못해 파일만 저장했어요" };
+    return text ? { text: text.slice(0, MAX_CHARS), pages: null, note: "사진에서 글자를 읽어 분석에 썼어요" } : { text: "", pages: null, note: "사진에 읽을 글자가 없어 파일만 저장했어요" };
+  }
 
   let text: string;
   let pages: number | null = null;
   if (ext === "pdf") {
-    const pdf = await getDocumentProxy(bytes).catch(() => {
+    // pdf.js 는 받은 버퍼를 가져가 비운다(transfer). 스캔본이면 같은 바이트로 이미지를 다시 꺼내야 해서 복사본을 넘긴다 (D049)
+    const pdf = await getDocumentProxy(bytes.slice()).catch(() => {
       throw new Error("PDF를 열 수 없어요. 파일이 손상되었는지 확인해 주세요.");
     });
     pages = pdf.numPages;
@@ -104,9 +118,23 @@ export async function extract(bytes: Uint8Array, ext: Ext): Promise<{ text: stri
   // eslint-disable-next-line no-control-regex
   text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
-  if (!text) return { text, pages, note: "글자가 없는 파일이라 파일만 저장했어요 (스캔한 PDF 등)" };
+  if (!text) return scannedPdf(bytes, pages);
   if (text.length > MAX_CHARS) {
     return { text: text.slice(0, MAX_CHARS), pages, note: `글이 길어서 앞 ${MAX_CHARS.toLocaleString()}자만 분석했어요. 원본 파일은 그대로 저장돼요` };
   }
   return { text, pages };
+}
+
+/** 글자 층이 없는 PDF(스캔본): 쪽마다 들어 있는 이미지를 읽는다 (D049) */
+async function scannedPdf(bytes: Uint8Array, pages: number | null): Promise<{ text: string; pages: number | null; note?: string }> {
+  const plain = { text: "", pages, note: "글자가 없는 파일이라 파일만 저장했어요 (스캔한 PDF 등)" };
+  const plan = ocrPlan({ kind: "document", ext: "pdf", bytes: bytes.length, pages, textLength: 0 });
+  if (!plan.ocr) return { ...plain, note: plan.note ?? plain.note };
+  const jpegs = await scannedPageJpegs(bytes, OCR_MAX_PAGES);
+  if (!jpegs?.length) return plain;
+  const text = await readImages(jpegs.map((base64) => ({ mime: "image/jpeg", base64 }))).then(tidyOcrText).catch((e) => {
+    console.error("스캔 PDF 글자 읽기 실패:", e instanceof Error ? e.message : e);
+    return "";
+  });
+  return text ? { text: text.slice(0, MAX_CHARS), pages, note: "스캔한 PDF에서 글자를 읽어 분석에 썼어요" } : plain;
 }

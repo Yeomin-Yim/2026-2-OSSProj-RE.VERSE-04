@@ -6,6 +6,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Segmented } from "@/components/ui/Segmented";
 import { useAction, useToast } from "@/components/ui/Toast";
 import { FileUploadPanel } from "./FileUploadPanel";
+import { autoTitle } from "@/lib/core/projects/autoTitle";
 
 export type AddKind = "file" | "link" | "memo";
 
@@ -27,11 +28,12 @@ export function AddNoteModal({ projectId, initialKind = "link", onClose }: { pro
 
   function save() {
     if (kind === "file") return;
-    if (!title.trim()) return toast("이름을 입력해 주세요");
     if (kind === "link" && !url.trim()) return toast("링크 주소를 입력해 주세요");
     if (kind === "memo" && !text.trim()) return toast("메모 내용을 입력해 주세요");
+    // 이름은 선택: 비우면 메모 첫 줄 · 링크 사이트 이름으로 (D050)
+    const name = title.trim() || autoTitle(kind, { url, text });
     run(
-      () => addNote({ project_id: projectId, kind, title: title.trim(), url: kind === "link" ? url.trim() : "", text: text.trim() }),
+      () => addNote({ project_id: projectId, kind, title: name, url: kind === "link" ? url.trim() : "", text: text.trim() }),
       onClose,
     );
   }
@@ -49,19 +51,20 @@ export function AddNoteModal({ projectId, initialKind = "link", onClose }: { pro
         <FileUploadPanel projectId={projectId} onClose={close} onBusyChange={setUploading} />
       ) : (
         <>
-          <div className="field">
-            <label htmlFor="add-note-title">이름</label>
-            <input id="add-note-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 팀 회의록" />
-          </div>
+          {/* 꼭 필요한 칸(주소·메모 내용)을 맨 위에, 이름은 선택 (D050) */}
           {kind === "link" && (
             <div className="field">
               <label htmlFor="add-note-url">링크 주소</label>
-              <input id="add-note-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" />
+              <input id="add-note-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" autoFocus inputMode="url" />
             </div>
           )}
           <div className="field">
             <label htmlFor="add-note-text">{kind === "link" ? "설명 (선택)" : "메모 내용"}</label>
-            <textarea id="add-note-text" value={text} onChange={(e) => setText(e.target.value)} placeholder="분석에 활용할 내용을 적어주세요." />
+            <textarea id="add-note-text" value={text} onChange={(e) => setText(e.target.value)} autoFocus={kind === "memo"} placeholder={kind === "link" ? "어떤 자료인지 한두 줄 적으면 분석에 함께 써요." : "생각나는 대로 적어도 돼요. 분석에 함께 써요."} />
+          </div>
+          <div className="field">
+            <label htmlFor="add-note-title">이름 (비우면 자동)</label>
+            <input id="add-note-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={autoTitle(kind, { url, text })} />
           </div>
           <div className="modal-actions">
             <button className="btn" onClick={onClose}>취소</button>

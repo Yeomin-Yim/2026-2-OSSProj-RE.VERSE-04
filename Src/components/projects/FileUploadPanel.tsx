@@ -37,7 +37,7 @@ const sizeText = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b /
 const STATUS_TEXT: Record<Status, string> = {
   ready: "올릴 준비됨",
   uploading: "올리는 중…",
-  saving: "저장하는 중…",
+  saving: "읽고 저장하는 중…",
   done: "저장됨",
   error: "실패",
 };
@@ -160,7 +160,7 @@ export function FileUploadPanel({ projectId, onClose, onBusyChange }: { projectI
                   <b>{it.title || it.file.name}</b>
                 )}
                 <small>
-                  {it.file.name} · {sizeText(it.file.size)} · {it.kind === "photo" ? "사진은 파일만 저장 (글자를 읽지 않아요)" : "글을 추출해 분석해요"}
+                  {it.file.name} · {sizeText(it.file.size)} · {it.kind === "photo" ? "사진 속 글자를 읽어 분석해요" : "글을 추출해 분석해요"}
                 </small>
                 {it.message && <small className="msg">{it.message}</small>}
               </div>

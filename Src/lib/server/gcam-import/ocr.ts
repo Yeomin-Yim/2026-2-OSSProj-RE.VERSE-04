@@ -61,6 +61,20 @@ export async function ocrPages(pdf: Uint8Array, from: number, to: number, effort
   return { units: json.units, usage: { ...usage, pages: [from, to] as [number, number] } };
 }
 
+/**
+ * 스캔한 PDF 의 쪽 이미지(JPEG)들. 쪽마다 이미지 한 장만 그리는 PDF 가 아니면 null.
+ * 자료 추가의 스캔 PDF 글자 읽기에서 쓴다 (D049).
+ */
+export async function scannedPageJpegs(pdf: Uint8Array, maxPages: number): Promise<string[] | null> {
+  try {
+    const doc = await PDFDocument.load(pdf);
+    const n = Math.min(doc.getPageCount(), maxPages);
+    return range(1, n).map((page) => pageJpeg(doc, page));
+  } catch {
+    return null;
+  }
+}
+
 export async function pageCount(pdf: Uint8Array) {
   return (await PDFDocument.load(pdf)).getPageCount();
 }
