@@ -169,6 +169,7 @@ export function RightPanel(props: Props) {
             type="button"
             className={"chip" + (checks[key] ? " on" : "")}
             title={checks[key] ? "기록에서 확인됐어요 · 눌러서 고치기" : "아직 없어요 · 눌러서 채우기"}
+            aria-label={`${CHECK_LABEL[key]} ${checks[key] ? "확인됨" : "비어 있음, 눌러서 채우기"}`}
             onClick={() => onChip(key)}
           >
             {checks[key] ? "✓ " : "+ "}{CHECK_LABEL[key]}

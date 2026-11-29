@@ -145,7 +145,7 @@ export function ProjectsView(props: Props) {
       </div>
 
       {modal === "new" && <ProjectModal onClose={() => setModal(null)} />}
-      {modal === "edit" && <ProjectModal project={project} onClose={() => setModal(null)} />}
+      {modal === "edit" && <ProjectModal project={project} others={projects.filter((p) => p.id !== project.id)} onClose={() => setModal(null)} />}
       {modal === "note" && <AddNoteModal projectId={project.id} initialKind={addKind} onClose={() => setModal(null)} />}
     </>
   );

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { addNote } from "@/app/(app)/projects/actions";
 import { Modal } from "@/components/ui/Modal";
+import { Segmented } from "@/components/ui/Segmented";
 import { useAction, useToast } from "@/components/ui/Toast";
 import { FileUploadPanel } from "./FileUploadPanel";
 
@@ -38,21 +39,10 @@ export function AddNoteModal({ projectId, initialKind = "link", onClose }: { pro
   return (
     <Modal title="자료 추가" onClose={close}>
       <div className="field">
-        <div className="seg" role="tablist" aria-label="자료 종류">
-          {(["file", "link", "memo"] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={kind === k}
-              className={kind === k ? "on" : ""}
-              disabled={uploading}
-              onClick={() => setKind(k)}
-            >
-              {k === "file" ? "파일" : k === "link" ? "링크" : "메모"}
-            </button>
-          ))}
-        </div>
+        {/* 공용 Segmented: 손으로 만든 .seg 는 칸 수(--n)가 없어 세로로 쌓였다 (D043 감사) */}
+        {uploading ? <div className="hint">파일을 올리는 중에는 종류를 바꿀 수 없어요.</div> : (
+          <Segmented label="자료 종류" value={kind} onChange={setKind} options={[{ value: "file", label: "파일" }, { value: "link", label: "링크" }, { value: "memo", label: "메모" }]} />
+        )}
       </div>
 
       {kind === "file" ? (

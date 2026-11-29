@@ -4,18 +4,21 @@ import { MonthField } from "@/components/ui/MonthField";
 import { Segmented } from "@/components/ui/Segmented";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { createProject, deleteProject, updateProject } from "@/app/(app)/projects/actions";
+import { createProject, deleteProject, mergeProject, updateProject } from "@/app/(app)/projects/actions";
 import { Modal } from "@/components/ui/Modal";
 import { useAction, useToast } from "@/components/ui/Toast";
 import { monthToDate } from "./format";
+import { orderProjects } from "@/lib/core/projects/order";
 import type { ProjectRow } from "./types";
 
-/** 새 프로젝트 / 프로젝트 수정 · 삭제 */
-export function ProjectModal({ project, onClose }: { project?: ProjectRow; onClose: () => void }) {
+/** 새 프로젝트 / 프로젝트 수정 · 합치기(D043) · 삭제 */
+export function ProjectModal({ project, others = [], onClose }: { project?: ProjectRow; others?: ProjectRow[]; onClose: () => void }) {
   const router = useRouter();
   const toast = useToast();
   const { pending, run } = useAction();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [into, setInto] = useState<string>("");
   const [form, setForm] = useState({
     title: project?.title ?? "",
     start: project?.start_date?.slice(0, 7) ?? "",
@@ -39,6 +42,33 @@ export function ProjectModal({ project, onClose }: { project?: ProjectRow; onClo
     };
     if (project) run(() => updateProject(project.id, input), onClose);
     else run(() => createProject(input), (result) => { onClose(); router.push(`/projects/${result.id}`); });
+  }
+
+  // 합치기: 가져오기가 한 프로젝트를 둘로 나눴을 때 노트를 하나씩 옮기지 않게
+  if (project && merging) {
+    const target = others.find((p) => p.id === into);
+    return (
+      <Modal title="다른 프로젝트와 합치기" onClose={() => setMerging(false)}>
+        <p className="hint" style={{ margin: "0 0 12px", lineHeight: 1.6 }}>
+          &quot;{project.title}&quot;의 자료 {project.record_count}개를 고른 프로젝트로 옮기고, &quot;{project.title}&quot;는 없애요.
+        </p>
+        <div className="merge-list" role="radiogroup" aria-label="합칠 프로젝트">
+          {/* 팀·개인주제를 먼저, 과목·일반 활동은 뒤에 */}
+          {[...orderProjects(others).main, ...orderProjects(others).other].map((p) => (
+            <button key={p.id} type="button" role="radio" aria-checked={into === p.id} className={"merge-row" + (into === p.id ? " on" : "")} onClick={() => setInto(p.id)}>
+              <b>{p.title}</b><small>자료 {p.record_count}</small>
+            </button>
+          ))}
+        </div>
+        <div className="modal-actions">
+          <button className="btn" onClick={() => setMerging(false)}>취소</button>
+          <button className="btn primary" disabled={!target || pending}
+            onClick={() => target && run(() => mergeProject(project.id, target.id), () => { onClose(); router.push(`/projects/${target.id}`); })}>
+            {pending ? "합치는 중…" : target ? `'${target.title}'로 합치기` : "합칠 프로젝트를 골라 주세요"}
+          </button>
+        </div>
+      </Modal>
+    );
   }
 
   if (project && confirmDelete) {
@@ -89,6 +119,7 @@ export function ProjectModal({ project, onClose }: { project?: ProjectRow; onClo
       </div>
       <div className="modal-actions">
         {project && <button className="btn danger left" onClick={() => setConfirmDelete(true)}>삭제</button>}
+        {project && others.length > 0 && <button className="btn ghost" onClick={() => setMerging(true)}>다른 프로젝트와 합치기</button>}
         <button className="btn" onClick={onClose}>취소</button>
         <button className="btn primary" disabled={pending} onClick={save}>
           {pending ? "저장 중…" : project ? "저장" : "만들기"}

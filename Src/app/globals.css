@@ -1121,3 +1121,10 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .onboard2-fine{margin:0;font-size:12px;color:var(--hint)}
 .onboard2-fine a,.link-btn{color:var(--primary);font-weight:600}
 .link-btn{background:none;border:0;padding:0;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+
+/* 프로젝트 합치기 (D043) */
+.merge-list{display:grid;gap:6px;max-height:300px;overflow:auto}
+.merge-row{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;text-align:left;font-size:13px}
+.merge-row:hover{border-color:var(--lav-line)}
+.merge-row.on{border-color:var(--primary);background:var(--lav)}
+.merge-row small{color:var(--sub);font-size:11.5px}

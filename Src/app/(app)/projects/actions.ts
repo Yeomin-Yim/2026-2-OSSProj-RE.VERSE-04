@@ -56,6 +56,17 @@ export async function deleteProject(id: string) {
   );
 }
 
+/** 프로젝트 합치기 (D043): from → into */
+export async function mergeProject(fromId: string, intoId: string) {
+  return run(
+    async (db) => {
+      const r = await projects.mergeProject(db, fromId, intoId);
+      return { message: `자료 ${r.moved}개를 '${r.into}'로 합쳤어요` };
+    },
+    { regraph: true },
+  );
+}
+
 export async function saveOverview(projectId: string, overview: projects.Overview) {
   return run(async (db) => {
     await projects.saveOverview(db, projectId, overview);

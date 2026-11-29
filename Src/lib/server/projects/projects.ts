@@ -76,6 +76,42 @@ export async function deleteProject(db: Db, id: string) {
   if (error) throw new Error(error.message);
 }
 
+/**
+ * 프로젝트 합치기 (D043): from 의 자료·태그·연결 노트를 into 로 옮기고 from 을 없앤다.
+ * 가져오기가 한 프로젝트를 둘로 나눴을 때 노트를 하나씩 옮기지 않게. 기간은 둘을 덮도록 넓힌다.
+ * from 의 개요(이야기)는 사라진다 — 합친 뒤 into 의 이야기를 다시 정리하면 된다.
+ */
+export async function mergeProject(db: Db, fromId: string, intoId: string) {
+  if (fromId === intoId) throw new Error("같은 프로젝트예요.");
+  const { data: both, error } = await db.from("projects").select("id, title, topic, start_date, end_date, status").in("id", [fromId, intoId]);
+  if (error) throw new Error(error.message);
+  const from = both.find((p) => p.id === fromId), into = both.find((p) => p.id === intoId);
+  if (!from || !into) throw new Error("프로젝트를 찾지 못했어요.");
+
+  // 기록을 먼저 옮긴다 (남의 프로젝트면 RLS 가 여기서 막는다). 태그(기록 버전에 달린 것)도 같이
+  const moved = await db.from("records").update({ project_id: intoId }).eq("project_id", fromId).select("id");
+  if (moved.error) throw new Error(moved.error.message);
+  const tags = await db.from("experiences").update({ project_id: intoId }).eq("project_id", fromId).not("record_version_id", "is", null);
+  if (tags.error) throw new Error(tags.error.message);
+
+  // 연결 노트: from 에 걸린 노트를 into 에도 걸고(이미 있으면 그대로) from 쪽 연결은 지운다
+  const links = await db.from("note_projects").select("note_id").eq("project_id", fromId);
+  if (links.error) throw new Error(links.error.message);
+  if (links.data.length) {
+    const up = await db.from("note_projects").upsert(links.data.map((l) => ({ note_id: l.note_id, project_id: intoId })), { onConflict: "note_id,project_id", ignoreDuplicates: true });
+    if (up.error) throw new Error(up.error.message);
+  }
+
+  // 기간은 둘을 모두 덮도록
+  const min = (a: string | null, b: string | null) => (!a ? b : !b ? a : a < b ? a : b);
+  const max = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
+  const span = await db.from("projects").update({ start_date: min(into.start_date, from.start_date), end_date: max(into.end_date, from.end_date) }).eq("id", intoId);
+  if (span.error) throw new Error(span.error.message);
+
+  await deleteProject(db, fromId);
+  return { moved: moved.data.length, into: into.title };
+}
+
 const withProjectInput = (input: ProjectInput) => ({
   ...input,
   topic: input.topic || null,
