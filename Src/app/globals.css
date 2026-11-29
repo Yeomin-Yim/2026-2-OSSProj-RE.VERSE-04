@@ -3,14 +3,6 @@
 @import "./styles/prototype.css";
 
 /* 로그인 */
-.login-wrap{min-height:100vh;display:grid;place-items:center;padding:20px}
-.login-card{width:min(380px,100%);padding:28px}
-.login-card .logo{padding:0 0 18px}
-.login-card .btn{width:100%;margin-top:4px}
-.login-error{color:var(--danger);font-size:12px;margin:0 0 10px}
-.login-notice{color:var(--primary);font-size:12px;margin:0 0 10px}
-.login-alt{margin:14px 0 0;text-align:center;font-size:12px;color:var(--sub)}
-.login-alt a{color:var(--primary);font-weight:600}
 
 /* 사용자 메뉴 · 처리 중 표시 */
 .btn:disabled{opacity:.6;cursor:default}
@@ -315,12 +307,6 @@
 .sc-card .note { display: block; border-bottom: 0; }
 
 /* 아이디·비밀번호 찾기 */
-.login-links{display:flex;justify-content:center;gap:8px;margin:12px 0 0;font-size:12px;color:var(--hint)}
-.login-links a{color:var(--sub)}
-.login-links a:hover{color:var(--primary)}
-.login-found{display:flex;flex-direction:column;gap:4px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--lav)}
-.login-found small{font-size:11px;color:var(--sub)}
-.login-found b{font-size:14px;letter-spacing:.02em;color:var(--navy)}
 
 /* ───── 화면 전환 (판단기록 D28): 누른 즉시 반응 · 짧고 부드럽게 · 움직임 줄이기 존중 */
 /* 메뉴를 누른 뒤 다음 화면이 오기 전까지 */
@@ -677,30 +663,6 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .brand-logo{display:block;max-width:100%;height:auto}
 .sidebar .logo{padding:2px 8px 22px}
 
-/* 로그인 · 회원가입 · 계정 찾기 카드 (구조·입력·이동 경로 그대로, 시각만) */
-.login-wrap{background:var(--bg);padding:40px 20px}
-.login-card{width:min(420px,100%);padding:40px 36px 30px;border-radius:20px;border:1px solid #E3EAF5;background:#fff;box-shadow:0 1px 2px rgba(27,42,74,.04),0 18px 40px -18px rgba(27,42,74,.18)}
-.login-card .logo{align-items:center;text-align:center;padding:0 0 28px;cursor:default}
-.login-card .logo-row{justify-content:center}
-.login-card .logo small{font-size:13.5px;font-weight:500;color:var(--sub);margin-top:14px;letter-spacing:-.01em}
-.login-card .field{margin-bottom:16px}
-.login-card .field label{display:block;margin-bottom:7px;font-size:12.5px;font-weight:600;color:var(--navy)}
-.login-card .field input{width:100%;height:46px;padding:0 14px;border-radius:12px;border:1px solid #DCE4F2;background:#F9FBFE;font-size:14px;color:var(--text);transition:border-color .15s,box-shadow .15s,background-color .15s}
-.login-card .field input:hover{border-color:#C3D2EA}
-.login-card .field input:focus{outline:none;border-color:var(--primary);background:#fff;box-shadow:0 0 0 4px rgba(44,108,203,.14)}
-.login-card .btn.primary{height:48px;margin-top:8px;border-radius:12px;font-size:14.5px;font-weight:700;letter-spacing:-.01em}
-.login-card .btn.primary:focus-visible{outline:none;box-shadow:0 0 0 4px rgba(44,108,203,.28)}
-.login-card .login-error,.login-card .login-notice{font-size:12.5px;padding:9px 12px;border-radius:10px;margin:0 0 12px}
-.login-card .login-error{background:#FEF2F2}
-.login-card .login-notice{background:var(--lav)}
-.login-card .login-links{margin-top:18px;font-size:12.5px}
-.login-card .login-alt{margin-top:18px;padding-top:18px;border-top:1px solid #EEF2F9;font-size:13px}
-@media (max-width:480px){
-  .login-wrap{padding:24px 14px;align-items:start;padding-top:12vh}
-  .login-card{padding:32px 22px 24px;border-radius:16px}
-}
-/* 모바일 사이드바용 ".logo small{display:none}" 이 로그인 카드 슬로건까지 숨기지 않게 */
-.login-card .logo small{display:block}
 @media (max-width:768px){
   .sidebar .logo{flex:none;padding:0 8px 0 2px}
   .sidebar .brand-logo{height:26px;width:auto;max-width:none}
@@ -1166,3 +1128,14 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .origin-badge.quiet{background:none;border:0;padding:0;font-weight:500;color:var(--hint);font-size:10.5px}
 .sec-h .sec-refill{margin-left:auto;width:28px;height:28px;color:var(--hint)}
 .sec-h .sec-refill:hover{color:var(--primary)}
+
+/* D048: 가입·찾기 화면도 로그인 장면 안에서 — 비밀번호 보기 단추, 찾은 이메일 */
+.lg-pw{position:relative}
+.lg-pw input{padding-right:72px}
+.lg-pw-toggle{position:absolute;top:50%;right:8px;transform:translateY(-50%);height:34px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--ivory-dim);font-size:12.5px;font-weight:700;cursor:pointer}
+.lg-pw-toggle:hover{background:rgba(242,234,219,.08);color:var(--ivory)}
+.lg-pw-toggle:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(254,212,82,.32)}
+.lg-found{display:flex;flex-direction:column;gap:6px;margin:0 0 12px;padding:12px 14px;border-radius:10px;background:rgba(254,212,82,.10)}
+.lg-found small{font-size:12px;color:var(--ivory-dim)}
+.lg-found b{font-size:15px;color:#FFE7A0;letter-spacing:.01em}
+.lg-hint{margin:0 0 12px;font-size:12.5px;line-height:1.6;color:var(--ivory-dim)}
