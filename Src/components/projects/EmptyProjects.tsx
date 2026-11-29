@@ -15,8 +15,8 @@ export function EmptyProjects() {
   const [open, setOpen] = useState<"new" | "import" | null>(null);
 
   return (
-    <div className="page">
-      <h1 className="title">프로젝트 관리</h1>
+    // 바깥 .page 와 머리는 projects/layout.tsx 에 있다 (D032)
+    <>
       <div className="card panel onboard">
         <h2>거캠 회고록으로 1분 만에 시작해요</h2>
         <ol className="onboard-steps">
@@ -43,6 +43,6 @@ export function EmptyProjects() {
       </div>
       {open === "new" && <ProjectModal onClose={() => setOpen(null)} />}
       {open === "import" && <ImportModal myProjects={[]} onClose={() => setOpen(null)} />}
-    </div>
+    </>
   );
 }

@@ -1,18 +1,37 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { REMEMBER_COOKIE } from "@/lib/core/remember";
+import { orderProjects } from "@/lib/core/projects/order";
+import { listProjects } from "@/lib/server/projects/projects";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
 export async function login(formData: FormData) {
-  const supabase = await createClient();
+  // "로그인 상태 유지" (기본 켬). 해제하면 표시 쿠키(세션 쿠키)를 남기고 인증 쿠키도 세션 쿠키로 (D027)
+  const remember = formData.get("remember") === "on";
+  const cookieStore = await cookies();
+  if (remember) cookieStore.delete(REMEMBER_COOKIE);
+  else cookieStore.set(REMEMBER_COOKIE, "0", { path: "/", sameSite: "lax", httpOnly: true, secure: process.env.NODE_ENV === "production" });
+  const supabase = await createClient({ remember });
   const { error } = await supabase.auth.signInWithPassword({
     email: String(formData.get("email")),
     password: String(formData.get("password")),
   });
 
   if (error) redirect("/login?error=" + encodeURIComponent("이메일 또는 비밀번호가 맞지 않습니다."));
-  redirect("/projects");
+  // /projects 를 거치면 화면을 두 번 그린다 → 같은 규칙(orderProjects)으로 첫 프로젝트에 바로 (D030)
+  redirect(await firstProjectPath(supabase));
+}
+
+async function firstProjectPath(supabase: Awaited<ReturnType<typeof createClient>>): Promise<string> {
+  try {
+    const { main, other } = orderProjects(await listProjects(supabase));
+    const first = main[0] ?? other[0];
+    return first ? `/projects/${first.id}` : "/projects";
+  } catch {
+    return "/projects";
+  }
 }
 
 /** 회원가입. 이름은 가입 트리거(handle_new_user)가 profiles.name 에 넣는다 */
