@@ -5,7 +5,7 @@ import { editRecord, openFile } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useAction, useToast } from "@/components/ui/Toast";
-import { excerpt, kindLabel, ymd } from "./format";
+import { kindLabel, ymd } from "./format";
 import type { RecordView } from "./types";
 
 interface Props {
@@ -101,18 +101,9 @@ export function NoteModal({ record, onClose, onMove }: Props) {
         </div>
       )}
 
-      {/* 내용 미리보기: 원문 앞부분 (서버 요약이 없어 발췌 · "요약"이라 부르지 않음, D007) */}
-      {record.raw_text.trim().length > 160 && (
-        <div className="nv-preview">
-          <b>내용 미리보기</b>
-          <p>{excerpt(record, 160).text}</p>
-        </div>
-      )}
+      {/* 본문만 보여 준다. 앞부분 '미리보기'는 바로 아래 본문과 겹쳐 지웠다 (D035) */}
       {record.raw_text ? (
-        <>
-          {record.raw_text.trim().length > 160 && <h4 className="nv-sub">전체 내용</h4>}
-          <div className="note-body">{record.raw_text}</div>
-        </>
+        <div className="note-body">{record.raw_text}</div>
       ) : (
         !isPhoto && (
           <div className="empty-note">

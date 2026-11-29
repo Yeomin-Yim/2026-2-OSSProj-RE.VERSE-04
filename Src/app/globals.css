@@ -544,9 +544,7 @@ input[type=checkbox]:active,input[type=radio]:active{transform:scale(.9)}
 .err-card p{color:var(--sub);font-size:13px;line-height:1.6;margin:0}
 .err-card .modal-actions{justify-content:center;margin-top:18px}
 
-/* 자료 탭: 본문 미리보기 (D007) */
-.note .nm .excerpt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:3px;font-size:11.5px;line-height:1.5;color:var(--sub);font-weight:400;word-break:keep-all}
-.note .nm .excerpt.empty{color:var(--hint)}
+/* 자료 창: 유형·날짜·버전 줄 */
 .nv-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-4px 0 12px;font-size:11.5px;color:var(--sub)}
 .nv-meta .dot{width:3px;height:3px;border-radius:50%;background:var(--hint)}
 
@@ -651,10 +649,6 @@ input[type=checkbox]:active,input[type=radio]:active{transform:scale(.9)}
   .scene-art *{animation:none!important;opacity:1!important;transform:none!important;stroke-dashoffset:0!important}
   .scene-tips i{animation:none;opacity:0}.scene-tips i:first-child{opacity:1}
 }
-.nv-preview{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--yellow-soft);border-left:3px solid var(--yellow-deep)}
-.nv-preview b{display:block;font-size:11px;color:#8A6A00;letter-spacing:.02em;margin-bottom:3px}
-.nv-preview p{margin:0;font-size:13px;line-height:1.6;color:var(--navy)}
-.nv-sub{margin:0 0 6px;font-size:12px;color:var(--sub)}
 
 /* ───── 브랜드 아이덴티티 확정 (D014) — 구조는 그대로, 토큰·글꼴·상태만 ───── */
 :root{

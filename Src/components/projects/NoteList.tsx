@@ -22,7 +22,7 @@ interface Props {
   openId?: string;
 }
 
-/** 자료 목록: 제목 · 유형 · 날짜 (내용 미리보기는 자료를 눌러 연 창에서). 한 줄마다 ⋮ 메뉴(내용 보기 · 결과물 표시 · 다른 프로젝트로 옮기기 · 삭제)가 있다. */
+/** 자료 목록: 제목 · 유형 · 날짜 (본문은 자료를 눌러 연 창에서, D035). 한 줄마다 ⋮ 메뉴(내용 보기 · 결과물 표시 · 다른 프로젝트로 옮기기 · 삭제)가 있다. */
 export function NoteList({ records, empty, userName, projects, openId }: Props) {
   const { pending, run } = useAction();
   const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null);
