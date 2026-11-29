@@ -23,10 +23,10 @@ test("시작 화면: 탐색 노드 없이 내 프로젝트 전부와 노트", ()
   assert.deepEqual(nodes.map((x) => x.kind).sort(), ["note", "project", "project"]);
 });
 
-test("대학 진학: 루트 → 학과 → 대학 → 준비 정보, 근거 프로젝트만 아래에", () => {
+test("대학 진학: 루트 → 학과 → 대학(끝, 준비 정보 잎 없음 D037), 근거 프로젝트만 아래에", () => {
   assert.deepEqual(childrenOf(data, "college", []).map((x) => x.id), ["m:1", "m:2"]);
   assert.deepEqual(childrenOf(data, "college", ["m:1"]).map((x) => x.id), ["u:1"]);
-  assert.ok(childrenOf(data, "college", ["m:1", "u:1"]).every((x) => x.kind === "info"));
+  assert.deepEqual(childrenOf(data, "college", ["m:1", "u:1"]), []);
   const { nodes, links, focusId } = buildLayout({ ...base, mode: "college", path: ["m:1"] });
   assert.equal(focusId, "m:1");
   assert.deepEqual(nodes.filter((x) => x.kind === "project").map((x) => x.pid), ["p1"]);

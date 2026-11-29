@@ -982,3 +982,39 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .proj-item:has(.proj-item-pending){background:var(--lav);border-color:var(--lav-line)}
 .proj-item:has(.proj-item-pending) b{color:var(--primary)}
 .proj-item-pending{display:none}
+
+/* ───── 진로 탐색 패널 정리 (D037): 기본은 '무엇 · 나와의 연결 · 다음', 세부는 '자세히' ───── */
+.lm .lens-pick{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--sub);font-weight:600}
+.lm .lens-pick select{font:inherit;font-weight:700;color:var(--navy);border:1px solid var(--line);border-radius:8px;padding:5px 26px 5px 10px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2364748B' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center;appearance:none;cursor:pointer}
+.lm .lens-pick select:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.lm .lm-title{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.lm .lm-title h2{flex:1;min-width:0}
+.lm .lm-title .scrap-btn{margin-top:4px;flex:none}
+.lm .lm-meter{margin:14px 0 4px}
+.lm .lm-meter-top{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--sub);font-weight:600}
+.lm .lm-meter-top b{font-size:18px;color:var(--primary);letter-spacing:-.02em}
+.lm .lm-fine{margin:6px 0 0;font-size:10.5px;color:var(--hint);line-height:1.55;word-break:keep-all}
+.lm .lm-rel-line{margin:0;font-size:13px;line-height:1.6;color:var(--navy);word-break:keep-all}
+.lm .lm-rel-line b{color:var(--primary)}
+.lm .lm-rel-proj{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.lm .lm-rel-proj button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#FFFBEA;border-radius:99px;padding:4px 10px;font-size:11.5px;font-weight:600;color:var(--text);cursor:pointer}
+.lm .lm-rel-proj button:hover{border-color:#E9C94A}
+.lm .lm-rel-proj i.sq{width:8px;height:8px;border-radius:2px;background:#FADC67;display:inline-block}
+.lm .lm-link{display:inline-block;margin-top:8px;background:none;border:0;padding:0;font-size:11.5px;font-weight:700;color:var(--primary);cursor:pointer;text-decoration:none}
+.lm .lm-link:hover{text-decoration:underline}
+.lm .lm-more{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
+.lm .lm-more summary{cursor:pointer;font-size:11.5px;font-weight:700;color:var(--sub);list-style:none;display:flex;align-items:center;gap:4px}
+.lm .lm-more summary::-webkit-details-marker{display:none}
+.lm .lm-more summary::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin:-3px 0 0 4px;transition:transform .15s}
+.lm .lm-more[open] summary::after{transform:rotate(225deg);margin-top:3px}
+.lm .lm-more-body{margin-top:10px}
+.lm .lm-more-body > * + *{margin-top:10px}
+.lm .lm-more-h{margin:0 0 6px;font-size:11px;color:var(--sub);font-weight:700}
+.lm .lm-more-h span{font-weight:500;color:var(--hint);margin-left:4px}
+.lm .lm-more-body .lm-link{display:block;margin-top:0}
+.lm .lm-rel{margin-top:4px}
+.lm .lm-rel .section-title{margin-top:12px}
+.lm .lm-adm{display:inline-block;margin-top:8px;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;background:#E7F6EC;color:#1E7A43}
+.lm .lm-adm.adm-alt,.lm .lm-adm-s.adm-alt{background:#EEF3FC;color:var(--primary)}
+.lm .next-btn small.lm-adm-s{color:#1E7A43;font-weight:700;background:#E7F6EC;border-radius:99px;padding:1px 7px}
+.lm .next-btn small.lm-adm-s{white-space:nowrap;flex:none}
