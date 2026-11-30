@@ -1144,3 +1144,24 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .proj-meta span{white-space:nowrap}
 /* D055: 달력을 body 에 fixed 로 띄운다 (모달 overflow 에 잘리지 않게). 모달(z-index) 위로 */
 .mf-pop.float{position:fixed;z-index:1200}
+
+/* 노트 모달: 파일 자료의 원본 · 분석에 쓰인 글 (D061) */
+.nv-tabs{margin:0 0 12px}
+.nv-pdf{display:block;width:100%;height:64vh;border:1px solid var(--line);border-radius:10px;background:#F7F9FD}
+.nv-doc{max-height:64vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:18px 22px;font-size:13px;line-height:1.75;background:#fff}
+.nv-doc h1,.nv-doc h2,.nv-doc h3{margin:14px 0 6px;line-height:1.4}
+.nv-doc h1{font-size:17px}.nv-doc h2{font-size:15px}.nv-doc h3{font-size:14px}
+.nv-doc p{margin:0 0 8px}
+.nv-doc ul,.nv-doc ol{margin:0 0 8px;padding-left:20px}
+.nv-doc table{border-collapse:collapse;margin:8px 0;width:100%}
+.nv-doc td,.nv-doc th{border:1px solid var(--line);padding:6px 8px;vertical-align:top}
+.nv-doc img{max-width:100%}
+.nv-doc a{color:var(--primary);text-decoration:underline}
+.nv-hint{margin:0 0 10px}
+.nv-pages{max-height:58vh;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.nv-page .note-body{margin:0}
+.nv-pno{display:inline-block;margin:0 0 6px;font-size:11.5px;font-weight:600;color:var(--primary);background:none;border:0;padding:0}
+button.nv-pno:hover{text-decoration:underline}
+span.nv-pno{color:var(--sub)}
+.nv-scroll{max-height:54vh;overflow:auto}
+.nv-reread{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;border:1px dashed var(--line);border-radius:8px;font-size:12px;color:var(--sub)}

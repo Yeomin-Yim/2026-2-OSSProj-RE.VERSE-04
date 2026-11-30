@@ -179,6 +179,27 @@ export async function addFile(input: { recordId: string; project_id: string; tit
   );
 }
 
+/** 원본 파일에서 글을 다시 읽어 새 버전으로 (쪽 번호·줄 나눔이 없던 예전 PDF 용, D061) */
+export async function reextractFile(recordId: string) {
+  return run(
+    async (db) => {
+      const { version } = await files.reextract(db, recordId);
+      return { message: version ? `원본에서 다시 읽었어요 (버전 ${version})` : "바뀐 내용이 없어요" };
+    },
+    { regraph: true },
+  );
+}
+
+/** DOCX 원본을 읽기 좋은 HTML 로 (D061) */
+export async function docxPreview(recordId: string) {
+  const { supabase } = await requireUser();
+  try {
+    return { ok: true as const, html: await files.docxHtml(supabase, recordId) };
+  } catch (e) {
+    return { ok: false as const, message: e instanceof Error ? e.message : "문서를 열지 못했어요." };
+  }
+}
+
 /** 원본 파일 열기 (1분 동안 유효한 주소) */
 export async function openFile(recordId: string) {
   const { supabase } = await requireUser();

@@ -37,6 +37,8 @@ export interface RecordView {
   version_id: string | null;
   raw_text: string;
   has_file: boolean;
+  /** 원본 파일 종류. 노트 화면이 원본을 어떻게 보여 줄지 정한다 (D061) */
+  file_mime: string | null;
   sentences: Sentence[];
   tags: Tag[];
 }
@@ -130,7 +132,7 @@ export async function listRecords(db: Db, projectId?: string): Promise<RecordVie
     .from("records")
     .select(
       `id, no, project_id, kind, title, recorded_at, is_result, url, answer_key, current_version,
-       record_versions ( id, version, raw_text, extracted_text, file_path, sentences, experiences ( tags, source ) )`,
+       record_versions ( id, version, raw_text, extracted_text, file_path, file_mime, sentences, experiences ( tags, source ) )`,
     )
     .order("recorded_at", { ascending: false })
     .order("no", { ascending: false });
@@ -159,6 +161,7 @@ export async function listRecords(db: Db, projectId?: string): Promise<RecordVie
       // 파일 기록은 추출한 글. 학생이 고쳤으면 고친 글(raw_text). 칸이 꽉 찼으면(긴 글) 문장으로 전체를 다시 만든다 (D053)
       raw_text: fullText(latest?.raw_text || latest?.extracted_text || "", (latest?.sentences ?? []) as Sentence[]),
       has_file: !!latest?.file_path,
+      file_mime: latest?.file_path ? (latest.file_mime ?? null) : null,
       sentences: (latest?.sentences ?? []) as Sentence[],
       tags: mergeTags(bySource),
     };
