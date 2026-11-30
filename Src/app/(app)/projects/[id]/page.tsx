@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { ProjectsView } from "@/components/projects/ProjectsView";
 import { changedSince, checkProject, filterProjectRecords, groupByCode, nextQuestions } from "@/lib/core/index.ts";
 import { getDisplayName, requireUser } from "@/lib/server/auth";
@@ -41,7 +41,8 @@ export default async function ProjectPage({ params, searchParams }: {
   const records = filterProjectRecords(allRecords, matching());
 
   const project = projects.find((p) => p.id === id);
-  if (!project) notFound();
+  // 지워졌거나 합쳐진 프로젝트 주소(새로고침·뒤로 가기·즐겨찾기)는 404 대신 목록의 첫 프로젝트로 (D103)
+  if (!project) redirect("/projects");
 
   // 기록 확인 7항목과 보완 제안은 저장하지 않고 그때그때 계산한다
   const checks = checkProject({ start_date: project.start_date, end_date: project.end_date, records, overview });
