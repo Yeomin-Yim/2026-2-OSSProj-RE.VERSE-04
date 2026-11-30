@@ -116,33 +116,57 @@ export function TodoList({ todoKey, defaults = [], title = "해야 할 일" }: {
     });
   }
 
+  const pct = list.length ? Math.round((done / list.length) * 100) : 0;
+  const all = list.length > 0 && done === list.length;
+
+  // 모양 (D076): 손으로 만든 체크 상자 · 얇은 진행 막대 · 마우스를 올려야 보이는 × · 테두리 없는 추가 줄
   return (
-    <div className="todo" aria-busy={pending}>
-      <div className="todo-head"><b>{title}</b><span className="todo-prog">{done} / {list.length}</span></div>
+    <div className={"todo" + (all ? " all-done" : "")} aria-busy={pending}>
+      <div className="todo-head">
+        <b>{title}</b>
+        {list.length > 0 && (
+          <span className="todo-meter" aria-label={`${list.length}개 중 ${done}개 완료`}>
+            <span className="todo-bar"><i style={{ width: pct + "%" }} /></span>
+            <span className="todo-prog">{done}/{list.length}</span>
+          </span>
+        )}
+      </div>
       {list.length ? (
         <ul className="todo-list">
           {list.map((t) => (
             <li key={t.id} className={t.done ? "done" : ""}>
               <label>
-                <input type="checkbox" checked={t.done} disabled={readOnly || pending} onChange={() => apply({ op: "toggle", id: t.id })} />
-                <span>{t.text}</span>
+                <input type="checkbox" className="todo-check" checked={t.done} disabled={readOnly || pending} onChange={() => apply({ op: "toggle", id: t.id })} />
+                <span className="todo-box" aria-hidden="true">
+                  <svg viewBox="0 0 12 12"><path d="M2.6 6.3l2.3 2.3 4.6-4.9" /></svg>
+                </span>
+                <span className="todo-text">{t.text}</span>
               </label>
-              <button className="icon-btn sm" aria-label="삭제" disabled={readOnly || pending} onClick={() => apply({ op: "remove", id: t.id })}><Icon name="x" /></button>
+              <button className="todo-del" aria-label={`${t.text} 삭제`} disabled={readOnly || pending} onClick={() => apply({ op: "remove", id: t.id })}>
+                <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" /></svg>
+              </button>
             </li>
           ))}
         </ul>
-      ) : <div className="todo-empty">아직 할 일이 없어요.</div>}
+      ) : null}
       <div className="todo-add">
+        <span className="todo-plus" aria-hidden="true">
+          <svg viewBox="0 0 12 12"><path d="M6 2.5v7M2.5 6h7" /></svg>
+        </span>
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && text.trim()) apply({ op: "add", text }); }}
-          placeholder={readOnly ? "시연 모드에서는 저장하지 않아요" : "할 일 추가 후 Enter"}
+          placeholder={readOnly ? "시연 모드에서는 저장하지 않아요" : list.length ? "할 일 추가" : "첫 할 일을 적어 보세요"}
           maxLength={80}
           aria-label="할 일 추가"
           disabled={readOnly}
         />
-        <button className="btn sm" disabled={readOnly || pending || !text.trim()} onClick={() => apply({ op: "add", text })}>추가</button>
+        {text.trim() && (
+          <button className="todo-enter" disabled={readOnly || pending} onClick={() => apply({ op: "add", text })}>
+            추가 <kbd>↵</kbd>
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1214,7 +1214,7 @@ html{scrollbar-gutter:stable}
 /* ───────── 프로젝트 태그 편집 (D072) ─────────
    보기에는 예전 칩 그대로. 고치는 손잡이는 필요할 때만 드러난다: 마우스를 올리면 숫자 자리에 ×, 끝에 점선 '+ 추가'. */
 .ptags{position:relative;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
-.ptags-head{display:flex;align-items:baseline;gap:6px;margin-bottom:9px}
+.ptags-head{display:flex;align-items:center;gap:6px;margin-bottom:9px;min-height:22px}
 .ptags-head b{font-size:12.5px;color:var(--navy)}
 .ptags-head span{font-size:11px;color:var(--hint);font-weight:600;font-variant-numeric:tabular-nums}
 .ptags-empty{margin:0 0 8px}
@@ -1230,11 +1230,14 @@ html{scrollbar-gutter:stable}
 .pt-chip:hover .pt-n,.pt-chip:focus-within .pt-n{opacity:0}
 .pt-chip:hover .pt-x,.pt-chip:focus-within .pt-x{opacity:1}
 .pt-x:focus-visible{opacity:1;outline:2px solid var(--primary);outline-offset:1px}
-.pt-add{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 8px 0 6px;border:1px dashed #B9C9EE;border-radius:6px;background:transparent;color:var(--primary);font:inherit;font-size:10.5px;font-weight:700;cursor:pointer;transition:background .12s,border-color .12s}
-.pt-add .i{width:11px;height:11px}
-.pt-add:hover{background:var(--lav);border-color:var(--primary);border-style:solid}
-.pt-add-wrap{display:inline-flex}
-.pt-input{height:22px;width:128px;padding:0 9px;border:1px solid var(--primary);border-radius:6px;background:#fff;font:inherit;font-size:11.5px;color:var(--text);box-shadow:0 0 0 3px rgba(44,108,203,.13);outline:none}
+.pt-head-add{margin-left:auto;display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 8px 0 6px;border:0;border-radius:6px;background:none;color:var(--primary);font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;transition:background .12s}
+.pt-head-add .i{width:12px;height:12px}
+.pt-head-add:hover{background:var(--lav)}
+.pt-add-row{position:relative;display:flex;align-items:center;gap:6px;margin:0 0 10px;animation:popin .14s ease-out}
+.pt-cancel{flex:none;height:28px;padding:0 6px;border:0;background:none;font:inherit;font-size:11.5px;font-weight:600;color:var(--sub);cursor:pointer}
+.pt-cancel:hover{color:var(--text)}
+.pt-add-row .pt-pop{top:100%;margin-top:4px}
+.pt-input{height:28px;flex:1;min-width:0;padding:0 9px;border:1px solid var(--primary);border-radius:6px;background:#fff;font:inherit;font-size:11.5px;color:var(--text);box-shadow:0 0 0 3px rgba(44,108,203,.13);outline:none}
 .pt-input::placeholder{color:var(--hint)}
 .pt-pop{position:absolute;left:0;right:0;z-index:30;margin-top:6px;padding:4px;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:11px;box-shadow:0 14px 34px rgba(27,42,74,.16),0 2px 6px rgba(27,42,74,.06);animation:popin .14s ease-out}
 .pt-opt{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 9px;border:0;border-radius:7px;background:none;font:inherit;font-size:12px;color:var(--text);text-align:left;cursor:pointer}
@@ -1274,8 +1277,45 @@ html{scrollbar-gutter:stable}
 /* 마스코트 칸 안의 할 일 (D075): 상자 없이 칸의 한 구역으로 */
 .ptodo{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .ptodo .todo{margin:0;padding:0;border:0;background:none}
-.ptodo .todo-head b{font-size:12.5px;color:var(--navy)}
-.ptodo .todo-prog{font-variant-numeric:tabular-nums;color:var(--hint)}
-.ptodo .todo-list label{font-size:12px}
-.ptodo .todo-add input{height:26px;font-size:11.5px}
-.ptodo .todo-add .btn{height:26px}
+
+/* ───────── 할 일(체크리스트) (D076) ─────────
+   프로젝트·탐색·스크랩 공통. 기본 체크박스 대신 둥근 상자에 체크가 그려지고, 손잡이(×·추가)는 필요할 때만. */
+.todo{border-radius:12px;padding:12px 12px 8px}
+.todo-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.todo-head b{font-size:12.5px;color:var(--navy)}
+.todo-meter{display:inline-flex;align-items:center;gap:7px}
+.todo-bar{position:relative;width:46px;height:4px;border-radius:99px;background:#E7ECF5;overflow:hidden}
+.todo-bar i{position:absolute;inset:0 auto 0 0;border-radius:inherit;background:var(--primary);transition:width .35s cubic-bezier(.2,.8,.2,1),background .2s}
+.todo-prog{font-size:11px;font-weight:700;color:var(--hint);font-variant-numeric:tabular-nums}
+.todo.all-done .todo-bar i{background:var(--ok)}
+.todo.all-done .todo-prog{color:var(--ok)}
+.todo-list{margin:0;gap:1px}
+.todo-list li{position:relative;gap:4px;margin:0 -6px;padding:0 4px 0 6px;border-radius:8px;transition:background .12s}
+.todo-list li:hover{background:#F5F7FC}
+.todo-list label{gap:9px;padding:6px 0;font-size:12.5px;color:var(--text);line-height:1.45}
+.todo-check{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.todo-box{flex:none;display:grid;place-items:center;width:16px;height:16px;border:1.5px solid #C3CEE3;border-radius:5px;background:#fff;transition:background .15s,border-color .15s,transform .12s}
+.todo-box svg{width:11px;height:11px;fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:12;stroke-dashoffset:12;transition:stroke-dashoffset .22s ease .04s}
+.todo-list label:hover .todo-box{border-color:var(--primary)}
+.todo-check:focus-visible+.todo-box{outline:2px solid var(--primary);outline-offset:2px}
+.todo-check:checked+.todo-box{background:var(--ok);border-color:var(--ok)}
+.todo-check:checked+.todo-box svg{stroke-dashoffset:0}
+.todo-list label:active .todo-box{transform:scale(.9)}
+.todo-text{min-width:0;word-break:keep-all;transition:color .2s}
+.todo-list li.done .todo-text{color:var(--hint);text-decoration:line-through;text-decoration-color:#C3CEE3}
+.todo-del{flex:none;display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:none;color:var(--hint);cursor:pointer;opacity:0;transition:opacity .12s,background .12s,color .12s}
+.todo-del svg{width:9px;height:9px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.todo-list li:hover .todo-del,.todo-del:focus-visible{opacity:1}
+.todo-del:hover{background:#FDECEC;color:var(--danger)}
+.todo-add{display:flex;align-items:center;gap:8px;margin:2px -6px 0;padding:0 4px 0 6px;border-radius:8px}
+.todo-plus{flex:none;display:grid;place-items:center;width:16px;height:16px;border:1.5px dashed #C3CEE3;border-radius:5px;color:var(--hint)}
+.todo-plus svg{width:9px;height:9px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.todo-add input{flex:1;min-width:0;height:30px;padding:0;border:0;border-bottom:1px solid transparent;border-radius:0;background:none;font:inherit;font-size:12.5px;color:var(--text);outline:none;transition:border-color .15s}
+.todo-add input::placeholder{color:var(--hint)}
+.todo-add input:focus{border-bottom-color:var(--primary)}
+.todo-add:focus-within .todo-plus{border-color:var(--primary);color:var(--primary);border-style:solid}
+.todo-enter{flex:none;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 6px 0 8px;border:0;border-radius:6px;background:var(--lav);color:var(--primary);font:inherit;font-size:11px;font-weight:700;cursor:pointer;animation:popin .14s ease-out}
+.todo-enter kbd{font:inherit;font-size:10px;padding:0 4px;border-radius:4px;background:#fff;color:var(--sub)}
+@media (prefers-reduced-motion: reduce){.todo-box,.todo-box svg,.todo-bar i{transition:none}}
+/* 오른쪽 마스코트 칸 안에서는 상자 없이 (D075 와 함께) */
+.ptodo .todo{padding:0}

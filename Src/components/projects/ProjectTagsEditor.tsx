@@ -146,10 +146,55 @@ export function ProjectTagsEditor({ projectId, records, projectTags, tagInfo, ed
 
   return (
     <div className="ptags">
+      {/* 머리 줄 오른쪽에 '+ 추가' — 칩 사이에 두면 태그처럼 보여서 (D077) */}
       <div className="ptags-head">
         <b>프로젝트 태그</b>
         <span>{chips.length}</span>
+        {!adding && (
+          <button type="button" className="pt-head-add" onClick={() => { setAdding(true); setQuery(""); }}>
+            <Icon name="plus" />추가
+          </button>
+        )}
       </div>
+      {adding && (
+        <div className="pt-add-row">
+          <input
+            ref={inputRef}
+            autoFocus
+            className="pt-input"
+            value={query}
+            placeholder="넣을 태그 이름 (예: 백엔드)"
+            aria-label="넣을 태그 이름"
+            aria-autocomplete="list"
+            aria-controls="pt-options"
+            maxLength={30}
+            onChange={(e) => { setQuery(e.target.value); setCursor(0); }}
+            onKeyDown={onKey}
+            onBlur={() => { if (!query.trim()) setAdding(false); }}
+          />
+          <button type="button" className="pt-cancel" onMouseDown={(e) => e.preventDefault()} onClick={() => { setAdding(false); setQuery(""); }}>취소</button>
+          {/* 제안: 입력칸 바로 아래, 칸 너비 그대로 */}
+          {options.length > 0 && (
+            <div className="pt-pop" role="listbox" id="pt-options">
+              {options.map((o, i) => (
+                <button
+                  key={o.label + i}
+                  type="button"
+                  role="option"
+                  aria-selected={i === cursor}
+                  className={"pt-opt" + (i === cursor ? " on" : "")}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setCursor(i)}
+                  onClick={() => add(o.label)}
+                >
+                  <span className="pt-opt-l">{"fresh" in o ? <><em>새 태그</em>{o.label}</> : o.label}</span>
+                  <span className={"pt-opt-m" + (o.count ? " has" : "")}>{o.count ? `기록 ${o.count}문장` : "기록에 없음"}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {chips.length === 0 && !adding && <p className="hint ptags-empty">기록을 저장하면 태그가 붙어요. 직접 넣어도 돼요.</p>}
       <div className="ptags-list">
         {chips.map((t) => {
@@ -170,49 +215,7 @@ export function ProjectTagsEditor({ projectId, records, projectTags, tagInfo, ed
             </span>
           );
         })}
-        {adding ? (
-          <span className="pt-add-wrap">
-            <input
-              ref={inputRef}
-              autoFocus
-              className="pt-input"
-              value={query}
-              placeholder="태그 이름"
-              aria-label="넣을 태그 이름"
-              aria-autocomplete="list"
-              aria-controls="pt-options"
-              maxLength={30}
-              onChange={(e) => { setQuery(e.target.value); setCursor(0); }}
-              onKeyDown={onKey}
-              onBlur={() => { if (!query.trim()) setAdding(false); }}
-            />
-          </span>
-        ) : (
-          <button type="button" className="pt-add" onClick={() => { setAdding(true); setQuery(""); }}>
-            <Icon name="plus" />추가
-          </button>
-        )}
       </div>
-      {/* 제안: 칸 너비 그대로 아래에 (오른쪽 끝에서 잘리지 않게) */}
-      {adding && options.length > 0 && (
-        <div className="pt-pop" role="listbox" id="pt-options">
-          {options.map((o, i) => (
-            <button
-              key={o.label + i}
-              type="button"
-              role="option"
-              aria-selected={i === cursor}
-              className={"pt-opt" + (i === cursor ? " on" : "")}
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => setCursor(i)}
-              onClick={() => add(o.label)}
-            >
-              <span className="pt-opt-l">{"fresh" in o ? <><em>새 태그</em>{o.label}</> : o.label}</span>
-              <span className={"pt-opt-m" + (o.count ? " has" : "")}>{o.count ? `기록 ${o.count}문장` : "기록에 없음"}</span>
-            </button>
-          ))}
-        </div>
-      )}
 
       {removed.length > 0 && (
         <div className="pt-removed">
