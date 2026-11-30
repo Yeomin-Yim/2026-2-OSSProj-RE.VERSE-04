@@ -5,8 +5,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DictKeyword, KeywordCategory, Vec } from "../../core/keywords/index.ts";
 import type { CachedAlias, KeywordStore } from "./pipeline.ts";
 import { EMBED_DIMENSIONS } from "../openai";
+import { chunkByUrlLength } from "../../core/url-chunk.ts";
 
 const PAGE = 1000;
+
 const CHUNK = 200;
 
 /** 임베딩은 소수점 6자리까지만 저장한다 (크기 절약, 유사도에는 영향 없음) */
@@ -33,8 +35,8 @@ export function supabaseKeywordStore(db: SupabaseClient, opts: { contextCache?: 
     async loadAliasDecisions(surfaces) {
       const out = new Map();
       const unique = [...new Set(surfaces)];
-      for (let i = 0; i < unique.length; i += CHUNK) {
-        const { data, error } = await db.from("keyword_aliases").select("surface, decision, keyword_id, context_free").in("surface", unique.slice(i, i + CHUNK));
+      for (const part of chunkByUrlLength(unique)) {
+        const { data, error } = await db.from("keyword_aliases").select("surface, decision, keyword_id, context_free").in("surface", part);
         if (error) throw new Error("처리 이력을 읽지 못했어요: " + error.message);
         for (const r of data) out.set(r.surface, r);
       }
@@ -45,9 +47,9 @@ export function supabaseKeywordStore(db: SupabaseClient, opts: { contextCache?: 
     async loadContextDecisions(keys) {
       const out = new Map();
       if (!opts.contextCache) return out;
-      for (let i = 0; i < keys.length; i += CHUNK) {
+      for (const part of chunkByUrlLength(keys)) {
         const { data, error } = await db.from("keyword_context_decisions")
-          .select("context_key, surface, decision, keyword_id").in("context_key", keys.slice(i, i + CHUNK));
+          .select("context_key, surface, decision, keyword_id").in("context_key", part);
         if (error) throw new Error("문맥 판정 이력을 읽지 못했어요: " + error.message);
         for (const r of data) out.set(r.context_key, { surface: r.surface, decision: r.decision, keyword_id: r.keyword_id, context_free: true });
       }
@@ -57,11 +59,11 @@ export function supabaseKeywordStore(db: SupabaseClient, opts: { contextCache?: 
     async loadAliases(surfaces) {
       const out = new Map<string, CachedAlias>();
       const unique = [...new Set(surfaces)];
-      for (let i = 0; i < unique.length; i += CHUNK) {
+      for (const part of chunkByUrlLength(unique)) {
         const { data, error } = await db
           .from("keyword_aliases")
           .select("surface, decision, keyword_id, context_free, embedding")
-          .in("surface", unique.slice(i, i + CHUNK));
+          .in("surface", part);
         if (error) throw new Error("처리 이력을 읽지 못했어요: " + error.message);
         for (const r of data) {
           if (r.embedding && (!Array.isArray(r.embedding) || r.embedding.length !== EMBED_DIMENSIONS))

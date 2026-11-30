@@ -8,7 +8,7 @@ export type Vec = number[];
 export type KeywordCategory = "topic" | "activity" | "tech" | "output";
 
 /** 시험값. 바꾸면 PIPELINE_VERSION 도 올린다 (keyword_runs.params 에 함께 남는다) */
-export const PIPELINE_VERSION = "kw-0.5"; // 후보 선제거·문맥 판정·기록 제목 보완 (D034)
+export const PIPELINE_VERSION = "kw-0.6"; // 0.6: 기록 수 순 후보·대표 글 기록 고르게 (D060) · 0.5: 후보 선제거·문맥 판정·기록 제목 보완 (D057)
 /** 과목명·수행 방법 등은 과거의 전역 판정이 다른 문맥에서 틀릴 수 있다. */
 export const CONTEXT_SENSITIVE = new Set([
   "사회", "지역", "모델", "설계", "분석", "자원", "조사", "발표", "피드백", "인터뷰", "프로토타입", "프로젝트", "수업", "팀원",

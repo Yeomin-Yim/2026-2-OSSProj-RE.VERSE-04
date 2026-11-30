@@ -12,6 +12,19 @@ export interface Candidate {
   /** 나온 문장 ID (등장 순서) */
   sids: string[];
   count: number;
+  /** 나온 기록 수 (문장 ID 의 'N12·V2' 부분으로 센다, D060) */
+  records?: number;
+  /** 기록마다 최대 3번까지만 센 횟수: 긴 문서 하나가 순위를 독차지하지 않게 (D060) */
+  capped?: number;
+}
+
+/** 문장 ID "N12·V2·S5" → 기록 "N12·V2". 형식이 다르면 문장 하나를 기록 하나로 본다 */
+export const recordOfSid = (sid: string) => sid.replace(/·S\d+$/u, "");
+const PER_RECORD_CAP = 3;
+
+/** 학생 기록용 순위: 여러 기록에 나온 말 → 기록마다 3번까지 센 횟수 → 처음 나온 순서 (D060) */
+export function byRecordRank<T extends Pick<Candidate, "count" | "records" | "capped">>(a: T, b: T): number {
+  return (b.records ?? 0) - (a.records ?? 0) || (b.capped ?? b.count) - (a.capped ?? a.count);
 }
 
 /** 뜻이 거의 없는 말. 여기에 걸리면 AI 에 보내지 않고 버린다 (사람이 관리하는 유일한 목록, 짧게 유지) */
@@ -135,7 +148,7 @@ const MODIFIER = /..적$/u;
 const COUNTER_GLUE = /(\d)(형|회|차|학년|기|단계|번째|개|명|월|일|주|시간|분|년|학기|조)(?=[가-힣]{2})/gu;
 export const splitCounters = (text: string) => text.normalize("NFC").replace(COUNTER_GLUE, "$1$2 ");
 
-export function extractCandidates(input: Pick<Sentence, "sid" | "text">[], max = MAX_CANDIDATES): Candidate[] {
+export function extractCandidates(input: Pick<Sentence, "sid" | "text">[], max = MAX_CANDIDATES, opts: { byRecord?: boolean } = {}): Candidate[] {
   const sentences = input.map((s) => ({ sid: s.sid, text: splitCounters(s.text) }));
   // 조사 없이 단독으로 나온 말 (애매한 조사를 뗄지 판단하는 데 쓴다)
   const bare = new Set<string>();
@@ -169,10 +182,16 @@ export function extractCandidates(input: Pick<Sentence, "sid" | "text">[], max =
     }
   }
 
-  const order = [...found.values()];
+  // 기록 수·기록당 상한 횟수. sids 는 문장마다 한 번씩만 담기므로 '그 기록에서 이 말이 나온 문장 수'를 센다 (D060)
+  const order = [...found.values()].map((c) => {
+    const byRec = new Map<string, number>();
+    for (const sid of c.sids) byRec.set(recordOfSid(sid), (byRec.get(recordOfSid(sid)) ?? 0) + 1);
+    const capped = [...byRec.values()].reduce((n, k) => n + Math.min(k, PER_RECORD_CAP), 0);
+    return Object.assign(c, { records: byRec.size, capped });
+  });
   return order
     .map((c, i) => ({ c, i }))
-    .sort((x, y) => y.c.count - x.c.count || x.i - y.i)
+    .sort((x, y) => (opts.byRecord ? byRecordRank(x.c, y.c) : y.c.count - x.c.count) || x.i - y.i)
     .slice(0, max)
     .map(({ c }) => c);
 }

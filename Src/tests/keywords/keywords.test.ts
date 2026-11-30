@@ -660,3 +660,43 @@ test("스냅샷의 기록 순서는 DB(uuid 바이트 순)와 같은 코드 단�
   const snap = projectSnapshot({ title: "t", topic: null }, ids.map((id) => ({ id, title: id, version_id: null, sentences: [] })));
   assert.deepEqual(snap.records.map((r) => r.id), [...ids].sort());
 });
+
+test("학생 기록 후보: 긴 문서 하나에 몰린 말보다 여러 기록에 나온 말이 앞선다 (D060)", async () => {
+  const { extractCandidates } = await import("../../lib/core/keywords/index.ts");
+  const long = Array.from({ length: 40 }, (_, i) => ({ sid: `N1·V1·S${i + 1}`, text: `사업계획서 내용을 정리했다 ${i}` }));
+  const notes = Array.from({ length: 5 }, (_, i) => ({ sid: `N${i + 2}·V1·S1`, text: "인터뷰 질문을 다듬었다" }));
+  const byCount = extractCandidates([...long, ...notes], 10_000);
+  const byRecord = extractCandidates([...long, ...notes], 10_000, { byRecord: true });
+  assert.ok(byCount.findIndex((c) => c.surface === "사업계획서") < byCount.findIndex((c) => c.surface === "인터뷰"), "예전: 많이 나온 순");
+  assert.ok(byRecord.findIndex((c) => c.surface === "인터뷰") < byRecord.findIndex((c) => c.surface === "사업계획서"), "D060: 기록 수 순");
+  assert.equal(byRecord.find((c) => c.surface === "사업계획서")?.capped, 3, "한 기록에서는 3번까지만 센다");
+});
+
+test("대표 글 순서: 기록마다 돌아가며 한 문장씩 (D060)", async () => {
+  const { roundRobinByRecord } = await import("../../lib/server/keywords/pipeline.ts");
+  const s = [{ sid: "N1·V1·S1" }, { sid: "N1·V1·S2" }, { sid: "N1·V1·S3" }, { sid: "N2·V1·S1" }, { sid: "N3·V1·S1" }];
+  assert.deepEqual(roundRobinByRecord(s).map((x) => x.sid), ["N1·V1·S1", "N2·V1·S1", "N3·V1·S1", "N1·V1·S2", "N1·V1·S3"]);
+});
+
+test("추천·연결: AI 꼬리표가 없는 기록의 규칙 태그는 살리고, 있는 기록에서는 섞지 않는다 (D060)", async () => {
+  const { forRecommend, forGraph } = await import("../../lib/core/keywords/index.ts");
+  const tags = new Map<string, string[]>([
+    ["A:M04", ["N1·V1·S1"]], ["K:설문", ["N1·V1·S1"]],
+    ["M04", ["N1·V1·S2"]], // AI 가 다룬 기록 1 → 버림
+    ["D02", ["N2·V1·S1"]], // AI 꼬리표가 없는 기록 2 → 살림
+  ]);
+  const rec = forRecommend([{ id: "p", tags }], "auto")[0].tags;
+  assert.deepEqual([...rec.keys()].sort(), ["D02", "M04"]);
+  assert.deepEqual(rec.get("M04"), ["N1·V1·S1"], "기록 1 의 규칙 태그 M04 근거는 섞이지 않는다");
+  const graph = forGraph([{ id: "p", tags }], "auto")[0].tags;
+  assert.ok(graph.has("D02") && graph.has("K:설문"));
+  assert.deepEqual([...forRecommend([{ id: "p", tags }], "keywords")[0].tags.keys()], ["M04"], "keywords 모드는 그대로 AI 꼬리표만");
+});
+
+test("공용 사전 조회: 한글 후보를 URL 한도 안으로 나눈다 (D060, 후보가 많은 프로젝트에서 fetch failed)", async () => {
+  const { chunkByUrlLength } = await import("../../lib/core/url-chunk.ts");
+  const words = Array.from({ length: 1000 }, (_, i) => `휠체어 이용자 영화관 접근성 문제 ${i}`);
+  const parts = chunkByUrlLength(words);
+  assert.equal(parts.flat().length, 1000);
+  for (const p of parts) assert.ok(p.map((w) => encodeURIComponent(w).length + 3).reduce((a, b) => a + b, 0) <= 6000);
+});

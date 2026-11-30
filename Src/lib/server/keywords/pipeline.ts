@@ -9,7 +9,9 @@
 import {
   cosine,
   CONTEXT_SENSITIVE,
+  byRecordRank,
   extractCandidates,
+  recordOfSid,
   keywordCode,
   nearestKeywords,
   PARAMS,
@@ -86,6 +88,8 @@ export interface Deps {
   /** 키워드 표현에 규칙 사전의 예시 말이 들어 있는 축 코드 (AI 에 주는 힌트. 확정이 아님) */
   axisHints?: (text: string) => string[];
   modelId?: string;
+  /** 평가 실험용: 공용 사전의 '어디서든 버림' 판정을 쓰지 않는다 (운영에서는 쓰지 않음) */
+  ignoreGlobalStops?: boolean;
 }
 
 export interface PipelineInput {
@@ -128,6 +132,19 @@ export function docText(title: string, topic: string | null | undefined, sentenc
 export const AXIS_FALLBACK = 0.45;
 const MIN_SENTENCE = 4;
 
+/** 기록마다 돌아가며 한 문장씩 늘어놓는다: 대표 글을 앞에서 자를 때 긴 기록 하나만 남지 않게 (D060) */
+export function roundRobinByRecord<T extends { sid: string }>(sentences: T[]): T[] {
+  const groups = new Map<string, T[]>();
+  for (const s of sentences) {
+    const k = recordOfSid(s.sid);
+    groups.set(k, [...(groups.get(k) ?? []), s]);
+  }
+  const lists = [...groups.values()];
+  const out: T[] = [];
+  for (let i = 0; out.length < sentences.length; i++) for (const l of lists) if (l[i]) out.push(l[i]);
+  return out;
+}
+
 /** ① 정리: 너무 짧은 문장, 같은 문장(해시)을 뺀다 */
 export function cleanSentences<T extends Pick<Sentence, "text" | "hash">>(sentences: T[]): T[] {
   const seen = new Set<string>();
@@ -146,15 +163,17 @@ export async function runKeywordPipeline(input: PipelineInput, deps: Deps): Prom
 
   // ② 후보 추출 + 임베딩 (이미 본 표현은 저장해 둔 임베딩을 쓴다)
   // 제목의 말이 본문에 한 번이라도 나오면 후보로 꼭 남긴다 (학생이 직접 붙인 주제. 판단기록 D19: "제2형 염증성질환 영상" 이 본문에 한 번만 나와 빠졌다)
-  const all = extractCandidates(sentences, 10_000);
+  // 학생 기록은 '여러 기록에 나온 말' 순: 긴 문서 하나가 후보를 독차지하지 않게 (D060)
+  const all = extractCandidates(sentences, 10_000, { byRecord: input.mode === "student" });
   // 문맥 재판정은 캐시가 있을 때만. 없으면 문맥 민감 단어도 예전 판정을 그대로 쓴다 (D057)
   const contextAware = input.mode === "student" && !!deps.store.contextCache;
-  const SENS: ReadonlySet<string> = contextAware ? CONTEXT_SENSITIVE : new Set<string>();
+  // ignoreGlobalStops: 평가 실험용 — 공용 사전의 '어디서든 버림' 판정을 전혀 쓰지 않는다 (D060 에서 평가로 미룬 비교군)
+  const SENS: ReadonlySet<string> = deps.ignoreGlobalStops ? ({ has: () => true } as unknown as ReadonlySet<string>) : contextAware ? CONTEXT_SENSITIVE : new Set<string>();
   const sentenceText = new Map(sentences.map((s) => [s.sid, s.text]));
   const decisions = input.mode === "student" ? await deps.store.loadAliasDecisions(all.map((c) => c.surface)) : new Map<string, AliasMemo>();
   const broad = new Set(["프로젝트", "팀원", "수업"]);
   const eligible = input.mode === "student" ? all.filter((c) => !reusableStop(c.surface, decisions.get(c.surface), SENS))
-    .sort((a, b) => Number(broad.has(a.surface)) - Number(broad.has(b.surface)) || b.count - a.count) : all;
+    .sort((a, b) => Number(broad.has(a.surface)) - Number(broad.has(b.surface)) || byRecordRank(a, b)) : all;
   const top = eligible.slice(0, 60);
   const titleWords = new Set(extractCandidates([{ sid: "title", text: input.title }]).map((c) => c.surface));
   const fromTitle = input.mode === "student" ? eligible.filter((c) => titleWords.has(c.surface)) : [];
@@ -179,7 +198,8 @@ export async function runKeywordPipeline(input: PipelineInput, deps: Deps): Prom
   for (const [s, a] of aliases) if (a.vector) vectors.set(s, a.vector);
   const missing = cands.filter((c) => !vectors.has(c.surface)).map((c) => c.surface);
 
-  const doc0 = docText(input.title, input.topic, sentences);
+  // 대표 글: 학생 기록은 기록마다 돌아가며 한 문장씩 (D060)
+  const doc0 = docText(input.title, input.topic, input.mode === "student" ? roundRobinByRecord(sentences) : sentences);
   const { vectors: embedded, tokens } = await deps.embed([doc0, ...missing]);
   const doc = embedded[0];
   missing.forEach((s, i) => vectors.set(s, embedded[i + 1]));
