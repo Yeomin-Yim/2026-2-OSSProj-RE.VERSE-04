@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { ProjectsHead } from "@/components/projects/ProjectsHead";
 import { LoadingScene } from "@/components/ui/Skeleton";
+import { MascotHost } from "@/components/ui/Mascot";
 import { requireUser } from "@/lib/server/auth";
 import { listProjects } from "@/lib/server/projects";
 
@@ -17,11 +18,14 @@ export default async function ProjectsLayout({ children }: { children: React.Rea
   const { supabase } = await requireUser();
   const projects = await listProjects(supabase); // 공통 레이아웃과 같은 요청 안에서는 한 번만 읽는다(cache)
   return (
+    // 마스코트 그림은 이 틀에서 한 번만 만들어 프로젝트를 옮겨도 다시 그려지지 않게 (D087)
+    <MascotHost>
     <div className="page">
       <ProjectsHead projects={projects.map(({ id, title }) => ({ id, title }))} />
       <Suspense fallback={<LoadingScene kind="projects" message="프로젝트 기록을 모으고 있어요" sub="내 프로젝트와 자료를 정리해서 보여 드릴게요." />}>
         {children}
       </Suspense>
     </div>
+    </MascotHost>
   );
 }

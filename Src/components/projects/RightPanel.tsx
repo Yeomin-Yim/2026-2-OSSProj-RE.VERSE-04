@@ -12,7 +12,8 @@ import { Mascot } from "@/components/ui/Mascot";
 import { Typewriter } from "@/components/ui/Typewriter";
 import type { TagEdit } from "@/lib/core/projects/tagEdits";
 import { ProjectTagsEditor, type TagNote } from "./ProjectTagsEditor";
-import { TodoList } from "@/components/student/StudentData";
+import { TodoList, useStudent } from "@/components/student/StudentData";
+import { Fold } from "@/components/ui/Fold";
 import { useAction, useToast } from "@/components/ui/Toast";
 import { CHECK_LABEL, CHECK_ORDER, type CheckKey } from "@/lib/core/index.ts";
 import { ymd } from "./format";
@@ -88,6 +89,11 @@ export function RightPanel(props: Props) {
     );
   }
   const filled = CHECK_ORDER.filter((k) => checks[k]).length;
+  const todoKey = "project:" + project.id;
+  const myTodos = useStudent().todos.filter((t) => t.key === todoKey);
+  const todoTotal = myTodos.length;
+  const todoDone = myTodos.filter((t) => t.done).length;
+  const todoNext = myTodos.find((t) => !t.done);
   const g = guides[Math.min(at, guides.length - 1)];
 
   function save(key: CheckKey) {
@@ -292,9 +298,21 @@ export function RightPanel(props: Props) {
       )}
 
       {/* 이 프로젝트에서 해야 할 일 — 개요 탭에서 옮겨 옴. 어느 탭에서든 보인다 (D075) */}
-      <div className="ptodo">
-        <TodoList todoKey={"project:" + project.id} title="할 일 체크리스트" />
-      </div>
+      {/* 접을 수 있게, 많으면 5개만 (D087). 접으면 머리 줄에 다음 할 일 한 줄 */}
+      <Fold
+        id="ptodo"
+        className="ptodo"
+        title="할 일"
+        meta={todoTotal ? (
+          <span className={"todo-meter" + (todoDone === todoTotal ? " all" : "")} aria-label={`${todoTotal}개 중 ${todoDone}개 완료`}>
+            <span className="todo-bar"><i style={{ width: `${(todoDone / todoTotal) * 100}%` }} /></span>
+            <span className="todo-prog">{todoDone}/{todoTotal}</span>
+          </span>
+        ) : null}
+        peek={todoNext ? todoNext.text : todoTotal ? "다 했어요" : null}
+      >
+        <TodoList todoKey={todoKey} bare limit={5} />
+      </Fold>
 
       {/* 이 프로젝트 기록에서 잡힌 태그. 빼고 넣을 수 있고, 고치면 마스코트가 말한다 (D070 · D072) */}
       {props.projectTags && props.tagInfo && (

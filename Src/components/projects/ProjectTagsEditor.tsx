@@ -6,6 +6,7 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import { addProjectTag, removeProjectTag, undoProjectTag } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
+import { Fold } from "@/components/ui/Fold";
 import { codeForLabel, findEvidence, STUDENT_SID, type TagEdit } from "@/lib/core/projects/tagEdits";
 import type { RecordView, TagInfo } from "./types";
 
@@ -27,6 +28,9 @@ interface Props {
 
 const norm = (s: string) => s.normalize("NFC").toLowerCase().replace(/\s+/g, "");
 
+/** 펼쳤을 때 처음 보여 주는 태그 수 */
+const TAG_LIMIT = 12;
+
 export function ProjectTagsEditor({ projectId, records, projectTags, tagInfo, edits, suggestions, onNote }: Props) {
   const [, start] = useTransition();
   // 화면에 먼저 반영한 변경. 서버 값이 바뀌면(새로 그려지면) 비운다
@@ -38,6 +42,7 @@ export function ProjectTagsEditor({ projectId, records, projectTags, tagInfo, ed
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const [showRemoved, setShowRemoved] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const mine = new Set(edits.filter((e) => e.added).map((e) => e.code));
@@ -145,17 +150,19 @@ export function ProjectTagsEditor({ projectId, records, projectTags, tagInfo, ed
   }
 
   return (
-    <div className="ptags">
-      {/* 머리 줄 오른쪽에 '+ 추가' — 칩 사이에 두면 태그처럼 보여서 (D077) */}
-      <div className="ptags-head">
-        <b>프로젝트 태그</b>
-        <span>{chips.length}</span>
-        {!adding && (
-          <button type="button" className="pt-head-add" onClick={() => { setAdding(true); setQuery(""); }}>
-            <Icon name="plus" />추가
-          </button>
-        )}
-      </div>
+    // 많으면 처음 몇 개만, 나머지는 '+n 더 보기' (D087). 접으면 머리 줄에 위쪽 태그 3개만 미리 보기
+    <Fold
+      id="ptags"
+      className="ptags"
+      title="프로젝트 태그"
+      meta={<span className="fold-count">{chips.length}</span>}
+      peek={chips.length ? chips.slice(0, 3).map((t) => labelOf(t.code)).join(" · ") + (chips.length > 3 ? ` 외 ${chips.length - 3}` : "") : null}
+      action={!adding && (
+        <button type="button" className="pt-head-add" onClick={() => { setAdding(true); setQuery(""); }}>
+          <Icon name="plus" />추가
+        </button>
+      )}
+    >
       {adding && (
         <div className="pt-add-row">
           <input
@@ -197,7 +204,7 @@ export function ProjectTagsEditor({ projectId, records, projectTags, tagInfo, ed
       )}
       {chips.length === 0 && !adding && <p className="hint ptags-empty">기록을 저장하면 태그가 붙어요. 직접 넣어도 돼요.</p>}
       <div className="ptags-list">
-        {chips.map((t) => {
+        {(showAll ? chips : chips.slice(0, TAG_LIMIT)).map((t) => {
           const label = labelOf(t.code);
           const own = mine.has(t.code) || local.added.some((a) => a.code === t.code);
           const direct = evidenceless(t.code);
@@ -215,6 +222,11 @@ export function ProjectTagsEditor({ projectId, records, projectTags, tagInfo, ed
             </span>
           );
         })}
+        {chips.length > TAG_LIMIT && (
+          <button type="button" className="pt-more" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? "접기" : `+${chips.length - TAG_LIMIT} 더 보기`}
+          </button>
+        )}
       </div>
 
       {removed.length > 0 && (
@@ -234,6 +246,6 @@ export function ProjectTagsEditor({ projectId, records, projectTags, tagInfo, ed
           )}
         </div>
       )}
-    </div>
+    </Fold>
   );
 }

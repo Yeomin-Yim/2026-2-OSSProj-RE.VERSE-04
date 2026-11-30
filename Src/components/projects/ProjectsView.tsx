@@ -201,11 +201,16 @@ export function ProjectsView(props: Props) {
           {tab === "overview" && <OverviewTab projectId={project.id} overview={overview} ai={props.aiOverview} records={records} source={props.overviewSource} changed={props.overviewChanged} />}
           {tab === "result" && (
             <>
-              {overview.result && (
-                <div className="note-body" style={{ marginBottom: 10 }}>
-                  <b style={{ color: "var(--primary)" }}>정리된 결과</b><br />{overview.result}
-                </div>
-              )}
+              {/* 위: 이 프로젝트가 무엇이었는지 한 단락 (사람 지시, D087). 개요의 '활동' > 프로젝트 주제. 결과 문장은 한 줄 덧붙임 */}
+              <div className="res-about">
+                <span className="res-about-k">이 프로젝트</span>
+                {overview.activity.trim() || project.topic?.trim() ? (
+                  <p>{overview.activity.trim() || project.topic}</p>
+                ) : (
+                  <p className="res-about-empty">개요 탭에서 한 줄 설명을 정리하면 여기에 보여요.</p>
+                )}
+                {overview.result.trim() && <p className="res-about-res"><b>결과</b>{overview.result}</p>}
+              </div>
               {noteList(
                 oldestFirst.filter((r) => r.is_result),
                 '결과물로 표시된 자료가 없어요. 자료 옆 ⋮ 메뉴에서 "결과물로 표시"할 수 있어요.',

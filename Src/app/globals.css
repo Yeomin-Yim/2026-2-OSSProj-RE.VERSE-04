@@ -1351,3 +1351,59 @@ html{scrollbar-gutter:stable}
 /* 개요 칸 출처 표시 (D084) */
 .ov-draft{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:var(--yellow-soft);color:var(--navy);font-size:10.5px;font-weight:700}
 .ov-changed{font-weight:700;color:var(--primary)}
+
+/* ───────── 접는 칸 (D087) ─────────
+   오른쪽 칸의 할 일·태그. 머리 줄 전체가 버튼, 꺾쇠가 90° 돌며 펼쳐진다.
+   접으면 머리 줄 오른쪽에 미리 보기 한 줄(다음 할 일 / 위쪽 태그 3개)만 남는다. */
+.fold-head{display:flex;align-items:center;gap:6px;min-height:26px}
+.fold-btn{flex:1;min-width:0;display:flex;align-items:center;gap:7px;margin:-4px -6px;padding:4px 6px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .15s}
+.fold-btn:hover{background:#F5F7FC}
+.fold-btn:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.fold-btn b{flex:none;font-size:12.5px;color:var(--navy)}
+.fold-chev{flex:none;width:12px;height:12px;fill:none;stroke:var(--hint);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:transform .24s cubic-bezier(.2,.8,.2,1),stroke .15s}
+.fold-btn:hover .fold-chev{stroke:var(--navy)}
+.fold.open .fold-chev{transform:rotate(90deg)}
+.fold-count{flex:none;min-width:20px;padding:1px 6px;border-radius:99px;background:#EEF2F9;color:var(--sub);font-size:10.5px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.fold-peek{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:right;font-size:11.5px;color:var(--hint);animation:fadein .2s ease}
+.fold-btn .todo-meter{flex:none}
+.fold-btn .todo-meter.all .todo-bar i{background:var(--ok)}
+.fold-btn .todo-meter.all .todo-prog{color:var(--ok)}
+.fold-body{display:grid;grid-template-rows:0fr;margin-top:0;transition:grid-template-rows .26s cubic-bezier(.2,.8,.2,1),margin-top .26s cubic-bezier(.2,.8,.2,1)}
+.fold.open .fold-body{grid-template-rows:1fr;margin-top:9px}
+.fold-inner{min-height:0;overflow:hidden;opacity:0;transition:opacity .18s ease}
+/* 펼친 뒤에는 넘쳐도 보이게 (태그 추가 제안 창) — 펼쳐지는 동안만 잘라 둔다 */
+.fold.open .fold-inner{overflow:visible;opacity:1;animation:fold-clip .26s}
+@keyframes fold-clip{from,to{overflow:hidden}}
+@media (prefers-reduced-motion: reduce){.fold-body,.fold-chev,.fold-inner{transition:none}.fold.open .fold-inner,.fold-peek{animation:none}}
+
+/* 많을 때 줄이기 */
+.pt-more{height:24px;padding:0 10px;border:1px dashed #C9D3E6;border-radius:99px;background:none;color:var(--sub);font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+.pt-more:hover{border-color:var(--primary);border-style:solid;color:var(--primary);background:var(--lav)}
+.pt-more:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.todo-list li.todo-more{margin:0 -6px}
+.todo-list li.todo-more:hover{background:none}
+.todo-more button{padding:5px 6px 5px 31px;border:0;background:none;color:var(--primary);font:inherit;font-size:11.5px;font-weight:700;cursor:pointer}
+.todo-more button:hover{text-decoration:underline;text-underline-offset:3px}
+
+/* 마스코트 공통 그림 상자 — 자리를 옮겨 다녀도 그림은 하나 (D087) */
+.mascot-art{position:absolute;inset:0}
+
+/* ───────── 결과 탭 위: 이 프로젝트 (D087) ───────── */
+.res-about{position:relative;margin:0 0 14px;padding:14px 16px 14px 18px;border:1px solid #E6ECF7;border-radius:12px;background:linear-gradient(180deg,#F8FAFE,#F2F5FC)}
+.res-about::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--primary)}
+.res-about-k{display:block;margin-bottom:5px;font-size:11px;font-weight:800;letter-spacing:.04em;color:var(--primary)}
+.res-about p{margin:0;font-size:13.5px;line-height:1.65;color:var(--text);word-break:keep-all}
+.res-about p.res-about-empty{font-size:12.5px;color:var(--hint)}
+.res-about p.res-about-res{margin-top:9px;padding-top:9px;border-top:1px dashed #DCE3F0;font-size:12.5px;color:var(--sub)}
+.res-about-res b{margin-right:8px;font-size:11px;color:var(--navy)}
+
+/* ───────── 터치 기기 (D087) ─────────
+   마우스를 올릴 수 없으니 ×를 항상 보여 주고 손가락 크기로. 끌어 옮기기는 그대로 둔다(되니까). */
+@media (hover: none), (pointer: coarse){
+  .pt-chip .pt-n,.pt-chip:hover .pt-n{opacity:1}
+  .pt-x{position:static;opacity:1;width:18px;height:18px;margin:0 -3px 0 5px}
+  .pt-x svg{width:9px;height:9px}
+  .todo-del{opacity:1;width:30px;height:30px}
+  .fold-btn{min-height:36px}
+  .todo-more button,.pt-more{min-height:32px}
+}
