@@ -12,9 +12,8 @@ import { scannedPageJpegs } from "../gcam-import/ocr";
 import { OCR_MAX_PAGES, ocrPlan, tidyOcrText } from "../../core/projects/ocrPlan";
 
 const BUCKET = "records";
-/** record_versions 의 제약과 같다 (쪽수 0007, 글자 수 0001) */
+/** record_versions 의 제약과 같다 (쪽수 0007). 글자 수는 자르지 않는다 (D053) */
 const MAX_PAGES = 50;
-const MAX_CHARS = 20000;
 
 const TYPES = {
   pdf: { mime: "application/pdf", kind: "document" },
@@ -95,7 +94,7 @@ export async function extract(bytes: Uint8Array, ext: Ext): Promise<{ text: stri
       return null;
     });
     if (text === null) return { text: "", pages: null, note: "사진의 글자를 읽지 못해 파일만 저장했어요" };
-    return text ? { text: text.slice(0, MAX_CHARS), pages: null, note: "사진에서 글자를 읽어 분석에 썼어요" } : { text: "", pages: null, note: "사진에 읽을 글자가 없어 파일만 저장했어요" };
+    return text ? { text, pages: null, note: "사진에서 글자를 읽어 분석에 썼어요" } : { text: "", pages: null, note: "사진에 읽을 글자가 없어 파일만 저장했어요" };
   }
 
   let text: string;
@@ -119,9 +118,7 @@ export async function extract(bytes: Uint8Array, ext: Ext): Promise<{ text: stri
   text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
   if (!text) return scannedPdf(bytes, pages);
-  if (text.length > MAX_CHARS) {
-    return { text: text.slice(0, MAX_CHARS), pages, note: `글이 길어서 앞 ${MAX_CHARS.toLocaleString()}자만 분석했어요. 원본 파일은 그대로 저장돼요` };
-  }
+  // 길어도 자르지 않는다: 글 전체가 문장으로 저장돼 분석에 쓰인다 (D053)
   return { text, pages };
 }
 
@@ -136,5 +133,5 @@ async function scannedPdf(bytes: Uint8Array, pages: number | null): Promise<{ te
     console.error("스캔 PDF 글자 읽기 실패:", e instanceof Error ? e.message : e);
     return "";
   });
-  return text ? { text: text.slice(0, MAX_CHARS), pages, note: "스캔한 PDF에서 글자를 읽어 분석에 썼어요" } : plain;
+  return text ? { text, pages, note: "스캔한 PDF에서 글자를 읽어 분석에 썼어요" } : plain;
 }

@@ -2,7 +2,10 @@ import { hash, toSentences } from "@/lib/core/index.ts";
 import type { Db } from "../auth";
 import { loadDictionary } from "../dictionary";
 
-const MAX_CHARS = 20000;
+/** record_versions 글 칸의 DB 제약(0001). 넘는 글은 칸에 앞부분만 두고, 문장(sentences)에 전체를 담는다 (D053) */
+export const TEXT_COLUMN_MAX = 20000;
+/** 한 노트의 안전 상한 (긴 보고서 PDF 50쪽도 넉넉히) */
+const MAX_CHARS = 300000;
 
 export interface NewRecord {
   project_id: string;
@@ -141,7 +144,7 @@ async function addVersion(
       version,
       body_hash: hash(text),
       sentences,
-      ...(file?.extracted ? { extracted_text: text } : { raw_text: text }),
+      ...(file?.extracted ? { extracted_text: text.slice(0, TEXT_COLUMN_MAX) } : { raw_text: text.slice(0, TEXT_COLUMN_MAX) }),
       ...(file && { file_path: file.file_path, file_mime: file.file_mime, page_count: file.page_count }),
     })
     .select("id")

@@ -84,3 +84,13 @@ test("학과·직무 점수: 발표 p24 예시 = 75점", () => {
   assert.deepEqual([r.breadth, r.depth, r.score, r.depth_project_id], [100, 50, 75, "P3"]);
   assert.ok(!r.cells.some((c) => c.hits.P4)); // 칸을 못 채운 P4는 근거에 없다
 });
+
+test("문장 → 글 왕복: 줄바꿈과 띄어쓰기를 살린다 (D053)", async () => {
+  const { toSentences, joinSentences } = await import("../../lib/core/sentences.ts");
+  const text = "첫 문장이다. 같은 줄 둘째 문장.\n새 줄 문장이다.\n\n문단 뒤 문장.";
+  const s = toSentences(text, 1, 1);
+  assert.equal(s.length, 4);
+  assert.equal(joinSentences(s), "첫 문장이다. 같은 줄 둘째 문장.\n새 줄 문장이다.\n문단 뒤 문장.");
+  assert.equal(s[0].nl, undefined);
+  assert.equal(s[2].nl, true);
+});

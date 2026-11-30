@@ -1,6 +1,8 @@
 import { cache } from "react";
 import { groupByCode, mergeTags, regardTags, type Cited, type ProjectTags, type Sentence, type Source, type Tag } from "@/lib/core/index.ts";
 import type { Db } from "../auth";
+import { joinSentences } from "@/lib/core/sentences.ts";
+import { TEXT_COLUMN_MAX } from "./records";
 
 export interface ProjectRow {
   id: string;
@@ -154,8 +156,8 @@ export async function listRecords(db: Db, projectId?: string): Promise<RecordVie
       answer_key: r.answer_key,
       version: r.current_version,
       version_id: latest?.id ?? null,
-      // 파일 기록은 추출한 글. 학생이 고쳤으면 고친 글(raw_text)
-      raw_text: latest?.raw_text || latest?.extracted_text || "",
+      // 파일 기록은 추출한 글. 학생이 고쳤으면 고친 글(raw_text). 칸이 꽉 찼으면(긴 글) 문장으로 전체를 다시 만든다 (D053)
+      raw_text: fullText(latest?.raw_text || latest?.extracted_text || "", (latest?.sentences ?? []) as Sentence[]),
       has_file: !!latest?.file_path,
       sentences: (latest?.sentences ?? []) as Sentence[],
       tags: mergeTags(bySource),
@@ -233,4 +235,8 @@ export async function writeOverview(db: Db, projectId: string, source: "ai" | "s
     ? await db.from("experiences").update(row).eq("id", existing.id)
     : await db.from("experiences").insert({ project_id: projectId, source, ...row });
   if (result.error) throw new Error(result.error.message);
+}
+
+function fullText(column: string, sentences: Sentence[]): string {
+  return column.length >= TEXT_COLUMN_MAX ? joinSentences(sentences) : column;
 }

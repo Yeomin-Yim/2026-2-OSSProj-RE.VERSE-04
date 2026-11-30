@@ -1,4 +1,4 @@
-import { axisIdf, forRecommend, lensScores, profileWeights, type AxisLensKey, type LensKey, type LensResult, type ProjectTags, type Profile, type RuleDict } from "@/lib/core/index.ts";
+import { axisIdf, forRecommend, LENS_LABEL, lensScores, profileWeights, type AxisLensKey, type LensKey, type LensResult, type ProjectTags, type Profile, type RuleDict } from "@/lib/core/index.ts";
 import type { Db } from "../auth";
 import { matching, tagLabel } from "../keywords/meta";
 import { postingKeyword, postingNodes, searchPostings } from "./postings";
@@ -31,8 +31,6 @@ export interface ExNode {
   breadth?: number;
   depth?: number;
   tags?: string[];
-  /** 이 추천과 이어진 내 기록의 낱말 (점수표 축을 붙게 한 내 키워드, 최대 3개 · D037) */
-  mine?: string[];
   /** 근거가 된 내 프로젝트 id */
   evidence: string[];
   /** 대학 → 학과 id, 채용공고 → 직무 id */
@@ -87,8 +85,8 @@ export interface ExploreSide {
 export interface ExploreData { college: ExploreSide; career: ExploreSide; demo: boolean }
 
 export const ROOTS = {
-  college: { id: "college-root", kind: "root", label: "대학 진학", sub: "", evidence: [] } as ExNode,
-  career: { id: "career-root", kind: "root", label: "취업", sub: "", evidence: [] } as ExNode,
+  college: { id: "college-root", kind: "root", label: "대학 진학", sub: "프로젝트 기반 학과 탐색", evidence: [] } as ExNode,
+  career: { id: "career-root", kind: "root", label: "취업", sub: "프로젝트 기반 직무 탐색", evidence: [] } as ExNode,
 };
 
 /** 같은 code 의 점수표가 여러 버전이면 가장 최근 버전만 */
@@ -137,13 +135,12 @@ function side(
       kind: "recommend",
       code: p.code,
       label: p.name,
-      sub: `연결도 ${Math.round(r.score)}%`,
+      sub: `${LENS_LABEL[k]} ${Math.round(r.score)}`,
       desc: why[k](r),
       score: Math.round(r.score),
       breadth: r.breadth,
       depth: r.depth,
       tags: r.matched.slice(0, 6).map(label),
-      mine: [...new Set(r.matched.flatMap((c) => via.get(c) ?? []))].slice(0, 3),
       evidence: r.evidence,
       scrapType: kind === "college" ? "major" : "job",
       links: kind === "career" ? jobSearchLinks(p.name) : undefined,
@@ -185,7 +182,7 @@ function addSimilar(side: ExploreSide, kind: "college" | "career", picks: Simila
       kind: "recommend",
       code: p.code,
       label: p.name,
-      sub: "",
+      sub: "기록과 닮은",
       desc: p.reason,
       evidence: p.projects.filter((id) => mine.has(id)),
       url: `https://www.career.go.kr/cloud/w/${kind === "college" ? "major/uView" : "job/view"}?seq=${p.code}`,
@@ -332,8 +329,7 @@ export async function loadExplore(db: Db, projectTags: ProjectTags[], dict: Rule
           id: "u:" + u.id,
           kind: "target",
           label: u.name,
-          // 대학 이름에 학과가 이미 들어 있어 학과명은 빼고, 기본 캠퍼스(제1·본교)도 뺀다 (D037)
-          sub: [u.area, u.campus && !/제1|본교|본캠/.test(u.campus) ? u.campus : ""].filter(Boolean).join(" · "),
+          sub: [major.label, u.campus, u.area].filter(Boolean).join(" · "),
           desc: a?.badge ? `${a.badge} · ${a.checkedAt ? "모집요강 확인 " + a.checkedAt : "모집요강 기준"}` : "이 학과(또는 비슷한 학과)가 있는 대학이에요 · 커리어넷 기준",
           evidence: major.evidence,
           parentId: major.id,

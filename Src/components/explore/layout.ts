@@ -4,6 +4,7 @@
 
 import type { ExNode, ExploreData } from "@/lib/server/explore/explore";
 import type { GraphNote } from "@/lib/server/student/notes";
+import { INFO_LEAVES } from "./info.ts";
 
 export type Mode = "college" | "career";
 export type LKind = ExNode["kind"] | "project" | "note" | "bg";
@@ -34,7 +35,7 @@ export function findNode(data: ExploreData, mode: Mode | null, id: string | null
   if (id === side.root.id) return side.root;
   for (const n of side.children) if (n.id === id) return n;
   for (const list of Object.values(side.next)) for (const n of list) if (n.id === id) return n;
-  return null;
+  return INFO_LEAVES[mode].find((n) => n.id === id) ?? null;
 }
 
 export function currentNode(data: ExploreData, mode: Mode | null, path: string[]): ExNode | null {
@@ -51,8 +52,8 @@ export function childrenOf(data: ExploreData, mode: Mode | null, path: string[])
   const last = findNode(data, mode, path[path.length - 1]);
   if (!last) return [];
   if (last.kind === "recommend" && mode === "college") return side.next[last.id] ?? [];
-  // 준비 정보 잎 노드는 두지 않는다 — 다음 단계는 패널의 버튼으로 (D037)
-  if (last.kind === "recommend" && mode === "career") return side.next[last.id] ?? [];
+  if (last.kind === "target") return INFO_LEAVES[mode];
+  if (last.kind === "recommend" && mode === "career") return [...(side.next[last.id] ?? []), ...INFO_LEAVES[mode]];
   return [];
 }
 
@@ -95,6 +96,7 @@ function edgeLabel(n: ExNode, mode: Mode, demo: boolean) {
   if (n.kind === "target") return demo ? "추천 대학" : "개설 대학";
   if (n.kind === "recommend") return mode === "college" ? "추천 학과" : "추천 직무";
   if (n.kind === "posting") return "채용공고";
+  if (n.kind === "info") return "준비 정보";
   return "";
 }
 
@@ -145,7 +147,7 @@ export function buildLayout({ data, mode, path, projects, notes, noteCount, move
   ps.forEach((p, i) => {
     const id = PN(p.id), c = moved[id] ?? { x: x0 + i * GAP, y: PY }, cnt = noteCount(p.id);
     px[p.id] = c;
-    nodes.push({ id, kind: "project", label: p.title, sub: cnt ? `노트 ${cnt}개` : ""  /* 종류는 범례·모양으로 (D037) */, pid: p.id, x: c.x, y: c.y });
+    nodes.push({ id, kind: "project", label: p.title, sub: cnt ? `노트 ${cnt}개` : "프로젝트", pid: p.id, x: c.x, y: c.y });
     if (focus) links.push({ s: focus.id, t: id, kind: "evidence" });
   });
 

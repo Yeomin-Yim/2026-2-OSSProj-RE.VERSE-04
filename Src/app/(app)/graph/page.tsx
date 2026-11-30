@@ -45,7 +45,7 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
             : "노드를 눌러 탐색하고, 내 프로젝트에 노트를 연결해요."}
         </p>
       </div>
-      {view === "explore" && demo && <span className="sample-badge">시연 모드 · 예시 데이터</span>}
+      {view === "explore" && <span className="sample-badge">{demo ? "시연 모드 · 예시 데이터" : "추천 = 점수표 × 내 기록 키워드"}</span>}
     </div>
   );
   const tabs = (

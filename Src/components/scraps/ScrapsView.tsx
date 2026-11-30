@@ -93,12 +93,6 @@ function Todos({ todoKey, defaults, title = "준비할 일" }: { todoKey: string
   );
 }
 
-/** 예전에 저장한 부제의 내부 용어("종합 30")를 지금 화면 말("연결도 30%")로 (D037·D044) */
-const subText = (sub?: string) => {
-  if (!sub) return "";
-  const m = sub.match(/^(종합|기록과 닮은|많이 해 온 것|깊게 해 본 것|관심 있을 만한 것)\s*(\d+)$/);
-  return m ? `연결도 ${m[2]}%` : sub;
-};
 
 function Card({ s }: { s: Scrap }) {
   if (isPostingScrap(s)) return <PostingCard s={s} />;
@@ -108,7 +102,7 @@ function Card({ s }: { s: Scrap }) {
     <div className="card sc-card">
       <div className="kind"><Icon name={icon} />{label}<ScrapButton input={{ type: s.type, ref_id: s.ref_id, title: s.title, meta: s.meta, loc: s.loc }} /></div>
       <h3>{s.title}</h3>
-      <div className="meta">{[subText(s.meta?.sub), `${ymd(s.created_at)} 스크랩`].filter(Boolean).join(" · ")}</div>
+      <div className="meta">{[s.meta?.sub, `${ymd(s.created_at)} 스크랩`].filter(Boolean).join(" · ")}</div>
       <Memo scrap={s} />
       {s.meta?.note && <div className="note"><b>함께 저장한 노트</b>{s.meta.note}</div>}
       {/* 스크랩 해제는 위의 ★ 로 (같은 버튼이 두 번 있었다) */}

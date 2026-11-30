@@ -1142,3 +1142,5 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 /* D051: 형식 카드 한 줄 사실 */
 .type-card.tpl .tpl-meta{margin-top:auto;padding-top:10px;font-size:12px;color:var(--sub)}
 .proj-meta span{white-space:nowrap}
+/* D055: 달력을 body 에 fixed 로 띄운다 (모달 overflow 에 잘리지 않게). 모달(z-index) 위로 */
+.mf-pop.float{position:fixed;z-index:1200}

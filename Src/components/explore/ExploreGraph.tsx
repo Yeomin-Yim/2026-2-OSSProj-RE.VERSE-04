@@ -2,12 +2,11 @@
 
 // 진로 탐색 그래프 — 프로토타입 #/learning (연결 그래프 · 나의 배움 정리) 이식
 //   진입: "어느 쪽이 더 궁금한가요?" 대학 진학 / 취업
-//   대학 진학: 루트 → 추천 학과 → 개설 대학 (+ 근거 프로젝트 · 노트)
-//   취업:     루트 → 추천 직무 → 채용공고 (+ 근거 프로젝트 · 노트)
-// 오른쪽 패널은 '무엇을 추천하는지'와 '나와의 연결'만 먼저, 나머지는 '자세히' 안에 (D037).
+//   대학 진학: 루트 → 추천 학과 → 개설 대학 → 준비 정보 (+ 근거 프로젝트 · 노트)
+//   취업:     루트 → 추천 직무 → 채용공고 · 준비 정보 (+ 근거 프로젝트 · 노트)
 // 추천은 서버(loadExplore)가 점수표와 내 기록 태그로 계산한 것만 보여 준다. 점수표가 없으면 '준비 중' 안내.
 // 예시 데이터는 시연 모드(?demo=1)에서만, 화면 위 띠로 구분해서 보여 준다.
-// 그림은 SVG (라이브러리 없음). 노트·스크랩·탐색 위치는 DB 에 저장한다 (시연 모드 제외). 체크리스트는 스크랩 화면에서.
+// 그림은 SVG (라이브러리 없음). 노트·스크랩·체크리스트·탐색 위치는 DB 에 저장한다 (시연 모드 제외).
 
 import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from "react";
 import Link from "next/link";
@@ -17,13 +16,14 @@ import { STATUS_LABEL, ym } from "@/components/projects/format";
 import { Icon } from "@/components/ui/Icon";
 import { Notice } from "@/components/ui/Notice";
 import { useToast } from "@/components/ui/Toast";
-import { ScrapButton, useStudent } from "@/components/student/StudentData";
+import { ScrapButton, TodoList, useStudent } from "@/components/student/StudentData";
 import { postingScrapInput } from "@/components/scraps/posting";
 import type { GraphProject } from "@/components/graph/GraphView";
 import type { ExNode, ExploreData } from "@/lib/server/explore/explore";
 import { LENS_LABEL, type LensKey } from "@/lib/core/recommend/lenses";
 import type { GraphNote } from "@/lib/server/student/notes";
 import type { ScrapInput, ScrapLoc } from "@/lib/server/student/scraps";
+import { CHECKLIST, INFO_LEAVES } from "./info";
 import {
   PN, STARS, buildLayout, childrenOf, cleanPath, currentNode, findNode, nodeR, revealDelays,
   type LLink, type LNode, type Mode,
@@ -80,12 +80,15 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   const [sel, setSel] = useState<string | null>(() => (findNode(data, place.mode, place.sel) ? place.sel : null));
   const [dock, setDock] = useState<Dock>(() => (open?.note ? { type: "note", id: open.note } : open?.project ? { type: "project", id: open.project } : null));
   const [notes, setNotes] = useState(initialNotes);
+  const [loading, setLoading] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [gen, setGen] = useState(0);
   const [hover, setHover] = useState<string | null>(null);
   const [adding, setAdding] = useState<string[] | null>(null);
-  // 그래프 아래 공고 전체 목록: '모두 보기'를 눌렀을 때만 (D037)
-  const [postings, setPostings] = useState<{ jobId: string; hi: string | null } | null>(null);
+  const [postings, setPostings] = useState<{ jobId: string; hi: string | null } | null>(() => {
+    const p = cleanPath(data, place.mode, place.path);
+    return place.mode === "career" && p.length ? { jobId: p[0], hi: null } : null;
+  });
   const [moved, setMoved] = useState<Record<string, { x: number; y: number }>>({});
   const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
 
@@ -110,8 +113,8 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
 
   const noteCount = useCallback((pid: string) => notes.filter((n) => n.project_ids.includes(pid)).length, [notes]);
   const layout = useMemo(
-    () => buildLayout({ data, mode, path, projects, notes, noteCount, moved }),
-    [data, mode, path, projects, notes, noteCount, moved],
+    () => (loading ? { nodes: [] as LNode[], links: [] as LLink[], focusId: null } : buildLayout({ data, mode, path, projects, notes, noteCount, moved })),
+    [loading, data, mode, path, projects, notes, noteCount, moved],
   );
   const nodes = useMemo(
     () => (dragPos ? layout.nodes.map((n) => (n.id === dragPos.id ? { ...n, x: dragPos.x, y: dragPos.y } : n)) : layout.nodes),
@@ -153,7 +156,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     const k = Math.min(1.25, Math.max(0.45, Math.min((W - padX * 2) / (maxX - minX), (H - padTop - padBottom) / (maxY - minY))));
     setView({ k, x: W / 2 - ((minX + maxX) / 2) * k, y: (padTop + H - padBottom) / 2 - ((minY + maxY) / 2) * k });
   }, [nodes, size]);
-  const placeKey = `${mode}|${path.join(">")}|${gen}|${size.w}x${size.h}`;
+  const placeKey = `${mode}|${path.join(">")}|${loading}|${size.w}x${size.h}`;
   useEffect(() => { fit(layout.nodes); }, [placeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setTimeout(() => setInstant(false), 50); return () => clearTimeout(t); }, []);
 
@@ -162,10 +165,10 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   const lastPlace = useRef(JSON.stringify({ mode, path, sel })); // 처음 들어온 위치는 다시 저장하지 않는다
   useEffect(() => {
     const key = JSON.stringify({ mode, path, sel });
-    if (demo || key === lastPlace.current) return;
+    if (demo || loading || key === lastPlace.current) return;
     const t = setTimeout(() => { lastPlace.current = key; void saveExplorePlace({ mode, path, sel }); }, 800);
     return () => clearTimeout(t);
-  }, [demo, mode, path, sel]);
+  }, [demo, loading, mode, path, sel]);
 
   // Esc: 선택 해제
   useEffect(() => {
@@ -196,26 +199,37 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   const loc: ScrapLoc = { mode, path, sel };
 
   // ───── 동작
-  // 진학/취업을 고르면 바로 펼친다. 데이터는 이미 와 있으므로 가짜 로딩을 두지 않는다 (D008·D037)
+  function generate(ms: number) {
+    setDock(null); setSel(null);
+    setLoading(true);
+    setTimeout(() => {
+      revealAll.current = true;
+      setLoading(false);
+      setGen((g) => g + 1);
+    }, ms);
+  }
   function chooseMode(m: Mode) {
-    setMode(m); setPath([]); setMoved({}); setPostings(null); setDock(null); setSel(null);
-    revealAll.current = true;
-    setGen((g) => g + 1);
+    setMode(m); setPath([]); setMoved({}); setPostings(null);
+    generate(1200);
   }
   function reset() {
     setMode(null); setPath([]); setSel(null); setDock(null); setPostings(null); setMoved({});
+  }
+  function back() {
+    if (!mode || !path.length) return;
+    setPath((p) => p.slice(0, -1)); setSel(null); setDock(null); setPostings(null);
   }
   function selectNode(node: ExNode) {
     if (!mode || revealing) return;
     setDock(null);
     if (node.kind === "info") { setSel(node.id); return; }
-    // 공고를 누르면 패널만 바뀐다. 아래 전체 목록으로 화면이 내려가지 않는다 (D037)
-    if (node.kind === "posting") { setSel(node.id); return; }
+    if (node.kind === "posting") { setSel(node.id); setPostings({ jobId: node.parentId!, hi: node.id }); scrollTo("exPostings"); return; }
     if (node.kind === "root") { setPath([]); setPostings(null); }
     else if (node.kind === "target") setPath([node.parentId!, node.id]);
     else setPath([node.id]);
     setSel(node.id);
-    setPostings(null);
+    if (node.kind === "recommend" && mode === "career") setPostings({ jobId: node.id, hi: null });
+    else setPostings(null);
   }
   function openNote(id: string) { setDock({ type: "note", id }); scrollTo("exDock"); }
   function openProject(pid: string) { setDock({ type: "project", id: pid }); scrollTo("exDock"); }
@@ -371,11 +385,19 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     const color = l.kind === "note" || l.kind === "path" ? (d ? "rgba(44,108,203,.14)" : "rgba(44,108,203,.7)") : d ? "rgba(128,165,222,.14)" : "rgba(128,165,222,.65)";
     const width = l.kind === "path" ? 2.2 : touches(l) ? 2.6 : l.kind === "note" ? 1.8 : 1.3;
     const delay = Math.max(delays.get(l.s) ?? -1, delays.get(l.t) ?? -1);
-    // 선마다 붙던 이름표(추천 직무·선택 등)는 지웠다. 색과 범례로 충분하고, 궁금하면 선에 마우스를 올리면 보인다 (D037)
+    const showLabel = (l.kind === "path" || l.kind === "child") && l.label && !d;
+    const t = l.kind === "child" ? 0.74 : 0.5, fs = 9.5 * k;
+    const mx = a.x + (b.x - a.x) * t, my = a.y + (b.y - a.y) * t - fs * 0.95;
+    const w = (l.label?.length ?? 0) * fs * 0.95 + 8 * k, h = fs + 5 * k;
     return (
       <g key={gen + ":" + l.s + ">" + l.t + i} className={delay >= 0 ? styles.fade : undefined} style={delay >= 0 ? { animationDelay: delay + 260 + "ms" } : undefined}>
-        {l.label && <title>{l.label}</title>}
         <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={color} strokeWidth={width} strokeDasharray={l.kind === "evidence" ? "4 4" : undefined} />
+        {showLabel && (
+          <g>
+            <rect x={mx - w / 2} y={my - h / 2} width={w} height={h} rx={4 * k} className={styles.edgeLabelBg} />
+            <text x={mx} y={my} textAnchor="middle" dominantBaseline="middle" fontSize={fs} className={styles.edgeLabel}>{l.label}</text>
+          </g>
+        )}
       </g>
     );
   }
@@ -384,48 +406,38 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   const dockNote = dock?.type === "note" ? notes.find((n) => n.id === dock.id) : undefined;
   const dockProject = dock?.type === "project" ? projects.find((p) => p.id === dock.id) : undefined;
   const selNode = findNode(data, mode, sel);
-  const present = new Set(nodes.map((n) => n.kind));
-  const legend = ([
-    ["recommend", mode === "college" ? "추천 학과" : "추천 직무"],
-    ["target", demo ? "추천 대학" : "개설 대학"],
-    ["posting", "채용공고"],
-    ["project", "내 프로젝트"],
-    ["note", "내 노트"],
-  ] as [string, string][]).filter(([k]) => present.has(k as LNode["kind"]));
 
   return (
     <>
       <div className="workspace">
         <section className="graph-shell" aria-label="진로 탐색 그래프">
           <div className="graph-toolbar">
-            {/* 경로가 곧 '이전'·'처음부터' 역할 (D037) */}
             <div className="crumbs">
-              {!mode ? <span className="lm-crumb current">탐색 시작</span> : (
-                <>
-                  <button className="lm-crumb" onClick={reset} aria-label="처음으로 (진학·취업 다시 고르기)">처음</button>
-                  {crumbs.map((n, i) => (
-                    <span key={n.id} style={{ display: "contents" }}>
-                      <span className="crumb-sep">›</span>
-                      <button className={"lm-crumb" + (i === crumbs.length - 1 ? " current" : "")} onClick={() => selectNode(n)} aria-label={`${n.label}(으)로 이동`}>{n.label}</button>
-                    </span>
-                  ))}
-                </>
-              )}
+              {!mode ? <span className="lm-crumb current">탐색 시작</span> : crumbs.map((n, i) => (
+                <span key={n.id} style={{ display: "contents" }}>
+                  {i > 0 && <span className="crumb-sep">›</span>}
+                  <button className={"lm-crumb" + (i === crumbs.length - 1 ? " current" : "")} onClick={() => selectNode(n)} aria-label={`${n.label}(으)로 이동`}>{n.label}</button>
+                </span>
+              ))}
             </div>
+            {mode && data[mode].lenses && (
+              <div className="lens-tabs" role="tablist" aria-label="추천 관점">
+                {(Object.keys(LENS_LABEL) as LensKey[]).map((k) => (
+                  <button key={k} role="tab" aria-selected={lens === k}
+                    title={data[mode].lenses?.[k]?.length ? LENS_HINT[k] : k === "deep" ? "지금 기록으로는 종합과 같은 결과예요. 한 프로젝트를 더 깊게 기록하면 달라져요." : "이 관점으로 겹치는 학과·직무가 아직 없어요."}
+                    className={"tool-btn" + (lens === k ? " active" : "")}
+                    disabled={!data[mode].lenses?.[k]?.length}
+                    onClick={() => { setLens(k); setPath([]); setSel(null); setPostings(null); setMoved({}); }}>
+                    {LENS_LABEL[k]}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="toolbar-actions">
-              {mode && data[mode].lenses && (
-                <label className="lens-pick" title={LENS_HINT[lens]}>
-                  <span>추천 기준</span>
-                  <select value={lens} onChange={(e) => { setLens(e.target.value as LensKey); setPath([]); setSel(null); setPostings(null); setMoved({}); }}>
-                    {(Object.keys(LENS_LABEL) as LensKey[]).map((k) => (
-                      <option key={k} value={k} disabled={!data[mode].lenses?.[k]?.length}>
-                        {LENS_LABEL[k]}{data[mode].lenses?.[k]?.length ? "" : " (아직 없음)"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {mode && <button className="tool-btn" onClick={() => setAdding(defaultPids())}>+ 노트</button>}
+              {mode && <button className="tool-btn add" onClick={() => setAdding(defaultPids())}>+ 노트 추가</button>}
+              {mode && <button className="tool-btn" disabled={revealing || loading} onClick={() => generate(900)} title="생성 모션 다시 보기">↻ 다시 보기</button>}
+              {mode && path.length > 0 && <button className="tool-btn" onClick={back}>← 이전</button>}
+              <button className="tool-btn" onClick={reset}>처음부터</button>
             </div>
           </div>
 
@@ -446,12 +458,21 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
               </g>
             </svg>
           </div>
-          {mode && statusMsg && (
+          {mode && statusMsg && !loading && (
               <div className={styles.empty} role="status">
                 <b>{mode === "college" ? "추천 학과" : "추천 직무"} 준비 중</b>{statusMsg}
                 {!demo && <div style={{ marginTop: 10 }}><Link className="btn sm" href="/graph?demo=1">시연 모드로 예시 보기</Link></div>}
               </div>
             )}
+
+          <div className={"loading" + (loading ? "" : " hidden")} aria-live="polite">
+            <div>
+              <div className="orbit"><i /><i /><i /></div>
+              <h2>{demo ? "예시 데이터로 연결을 그리고 있어요." : "연결된 경험을 정리하고 있어요."}</h2>
+              {/* 데이터는 이미 불러온 상태라, 하지 않는 일을 단계처럼 돌려 보여 주지 않는다 (D008) */}
+              <p>{mode === "career" ? "내 프로젝트 기록과 이어진 직무·채용공고를 그래프로 펼쳐요." : "내 프로젝트 기록과 이어진 학과·대학을 그래프로 펼쳐요."}</p>
+            </div>
+          </div>
 
           <div className={"decision" + (mode ? " hidden" : "")}>
             <div className="decision-inner">
@@ -464,14 +485,14 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
             </div>
           </div>
 
-          {/* 범례: 지금 화면에 있는 종류만 (D037) */}
-          {legend.length > 0 && (
-            <div className="legend">
-              {legend.map(([kind, label]) => (
-                <span key={kind}>{kind === "project" ? <i className="sq" /> : kind === "note" ? <i className="nt" /> : <i style={{ background: COLORS[kind] }} />}{label}</span>
-              ))}
-            </div>
-          )}
+          <div className="legend">
+            <span><i style={{ background: COLORS.recommend }} />추천 학과·직무</span>
+            <span><i style={{ background: COLORS.target }} />{demo ? "추천 대학" : "개설 대학"}</span>
+            <span><i style={{ background: COLORS.posting }} />채용공고</span>
+            <span><i style={{ background: "#fff", border: "2px solid #80A5DE" }} />준비 정보</span>
+            <span><i className="sq" />프로젝트</span>
+            <span><i className="nt" />내 노트</span>
+          </div>
           <div className="zoom">
             <button onClick={() => zoomBy(1.3)} aria-label="확대">+</button>
             <button onClick={() => zoomBy(1 / 1.3)} aria-label="축소">−</button>
@@ -486,14 +507,11 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
             <ProjectPanel project={dockProject} notes={noteCount(dockProject.id)} onAdd={() => setAdding([dockProject.id])} />
           ) : !mode || !cur ? (
             <>
-              <div className="panel-label">진로 탐색</div>
-              <h2>추천이 여기에 떠요</h2>
-              <p className="desc">가운데에서 대학 진학이나 취업을 고르면, 내 기록과 이어진 곳을 보여 드려요.</p>
-              {projects.length > 0 && (
-                <More title={`내 프로젝트 ${projects.length}개`}>
-                  <ProjectRows ids={projects.map((p) => p.id)} projects={projects} noteCount={noteCount} onOpen={openProject} />
-                </More>
-              )}
+              <div className="panel-label">연결 그래프</div>
+              <h2>어느 쪽이 궁금한가요?</h2>
+              <p className="desc">대학 진학이나 취업을 고르면 내 프로젝트와 이어진 추천 학과·직무가 펼쳐져요.</p>
+              <h3 className="section-title">내 프로젝트</h3>
+              <ProjectRows ids={projects.map((p) => p.id)} projects={projects} noteCount={noteCount} onOpen={openProject} />
               {!projects.length && <p className="panel-hint">아직 프로젝트가 없어요. <Link href="/projects" style={{ color: "var(--primary)", fontWeight: 700 }}>프로젝트 관리</Link>에서 먼저 만들어 주세요.</p>}
               {demo && <Notice type="mock" />}
             </>
@@ -543,28 +561,14 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
 
 // ───────── 오른쪽 패널 ─────────
 
-// 기본으로 보이는 것 (D037): ① 무엇을 추천하는지(이름 · 연결도) ② 나와의 연결(내 기록의 낱말 · 근거 프로젝트)
-// ③ 다음으로 고를 것(몇 개만) ④ 다음 단계 버튼 하나. 겹친 키워드 원문·계산·안내 문구·바깥 링크는 '자세히' 안에.
-
-/** 접어 두는 칸: 처음 쓰는 학생에게는 필요 없는 세부 */
-function More({ title = "자세히", children }: { title?: string; children: React.ReactNode }) {
-  return (
-    <details className="lm-more">
-      <summary>{title}</summary>
-      <div className="lm-more-body">{children}</div>
-    </details>
-  );
-}
-
 function ProjectRows({ ids, projects, noteCount, onOpen }: { ids: string[]; projects: GraphProject[]; noteCount: (pid: string) => number; onOpen: (pid: string) => void }) {
   const list = ids.map((id) => projects.find((p) => p.id === id)).filter((p): p is GraphProject => !!p);
   if (!list.length) return null;
   return (
     <div className="next-list">
-      {list.map((p) => {
-        const c = noteCount(p.id);
-        return <button key={p.id} className="next-btn" onClick={() => onOpen(p.id)}><i className="sq" />{p.title}{c > 0 && <small>노트 {c}</small>}</button>;
-      })}
+      {list.map((p) => (
+        <button key={p.id} className="next-btn" onClick={() => onOpen(p.id)}><i className="sq" />{p.title}<small>노트 {noteCount(p.id)}</small></button>
+      ))}
     </div>
   );
 }
@@ -572,74 +576,6 @@ function ProjectRows({ ids, projects, noteCount, onOpen }: { ids: string[]; proj
 function dot(kind: ExNode["kind"]) {
   if (kind === "info") return <i style={{ background: "#fff", border: "2px solid #80A5DE" }} />;
   return <i style={{ background: COLORS[kind] ?? COLORS.recommend }} />;
-}
-
-/** 거캠 학생 지원 가능 표시 (확인된 '가능'만, D37 원칙 그대로) */
-const admLabel = (n: ExNode) => (n.admission?.tone === "alt" ? "대안학교 전형" : n.admission?.tone === "ok" ? "검정고시 가능" : "");
-
-/** 머리: 종류 · 이름 · ★ */
-function Head({ label, title, scrap }: { label: string; title: string; scrap?: React.ReactNode }) {
-  return (
-    <>
-      <div className="panel-label">{label}</div>
-      <div className="lm-title"><h2>{title}</h2>{scrap}</div>
-    </>
-  );
-}
-
-/** 연결도 막대. 계산식은 마우스를 올리거나 '자세히'에서. 면책은 한 줄로 (설계 원칙: 학생을 평가하지 않는다) */
-function Meter({ node, demo }: { node: ExNode; demo: boolean }) {
-  if (node.score == null) return null;
-  return (
-    <div className="lm-meter" title={node.breadth != null ? `넓이 ${node.breadth} · 깊이 ${node.depth} (각 50%)` : undefined}>
-      <div className="lm-meter-top"><span>내 기록과 연결도{demo ? " (예시)" : ""}</span><b>{node.score}%</b></div>
-      <div className="bar"><i style={{ width: Math.min(100, node.score) + "%" }} /></div>
-      <p className="lm-fine">관련성일 뿐, 합격·취업 가능성이 아니에요.</p>
-    </div>
-  );
-}
-
-/** 나와의 연결: 내 기록의 낱말로 쓴 한 문장 + 근거 프로젝트. 낱말은 서버가 계산에 쓴 내 키워드 그대로 (새로 지어내지 않음) */
-function Relation({ node, projects, onProject, why, via }: { node: ExNode; projects: GraphProject[]; onProject: (pid: string) => void; why: boolean; via?: ExNode | null }) {
-  const ps = node.evidence.map((id) => projects.find((p) => p.id === id)).filter((p): p is GraphProject => !!p);
-  // 대학은 그 학과의 연결을 물려받는다: "기사 작성 · 일상 브이로그 기록과 이어진 학과(문화콘텐츠학과)를 둔 대학이에요" (받침 상관없는 문장)
-  const words = (via ? via.mine : node.mine) ?? [];
-  const line = via
-    ? <>{words.length ? <><b>{words.join(" · ")}</b> 기록과</> : "내 기록과"} 이어진 학과(<b>{via.label}</b>)를 둔 대학이에요.</>
-    : words.length ? <><b>{words.join(" · ")}</b> 기록과 이어져요.</> : why && node.desc ? node.desc : null;
-  if (!line && !ps.length) return null;
-  return (
-    <div className="lm-rel">
-      <h3 className="section-title">나와의 연결</h3>
-      {line && <p className="lm-rel-line">{line}</p>}
-      {ps.length > 0 && (
-        <div className="lm-rel-proj">
-          {ps.map((p) => <button key={p.id} onClick={() => onProject(p.id)} title="이 프로젝트 보기"><i className="sq" />{p.title}</button>)}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** 다음으로 고를 것: 처음엔 몇 개만, 나머지는 펼쳐서 */
-function NextList({ list, onPick, show = 4 }: { list: ExNode[]; onPick: (n: ExNode) => void; show?: number }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? list : list.slice(0, show);
-  return (
-    <>
-      <div className="next-list">
-        {shown.map((n) => (
-          <button key={n.id} className="next-btn" onClick={() => onPick(n)}>
-            {dot(n.kind)}{n.kind === "posting" && n.posting ? n.posting.company : n.label}
-            {n.score != null ? <small>{n.score}%</small>
-              : n.kind === "posting" && n.posting ? <small>{short(n.posting.title, 16)}</small>
-              : admLabel(n) ? <small className={"lm-adm-s adm-" + n.admission!.tone}>{admLabel(n)}</small> : null}
-          </button>
-        ))}
-      </div>
-      {list.length > show && <button className="lm-link" onClick={() => setAll((v) => !v)}>{all ? "접기" : `${list.length - show}개 더 보기`}</button>}
-    </>
-  );
 }
 
 interface PanelProps {
@@ -659,105 +595,127 @@ interface PanelProps {
 }
 
 function ExplorePanel({ node, current, data, mode, path, projects, noteCount, onPick, onProject, onPostings, onTemplate, scrapInput, statusMsg }: PanelProps) {
-  const { readOnly } = useStudent();
+  const { scrapOf, readOnly } = useStudent();
   const demo = data.demo;
-  const star = (input: ScrapInput | null) =>
-    !input ? null : readOnly ? <button className="scrap-btn" disabled title="시연 모드에서는 스크랩할 수 없어요"><Icon name="star" /></button> : <ScrapButton input={input} />;
-
-  // 채용공고 한 건
   if (node.kind === "posting" && node.posting) {
     const o = node.posting;
-    const job = data.career.children.find((j) => j.id === node.parentId);
     return (
       <>
-        <Head label={demo ? "채용공고 (예시)" : "채용공고"} title={o.company} scrap={demo ? null : star(postingScrapInput(node, job?.label))} />
-        <p className="desc">{o.title}</p>
+        <div className="panel-label">{demo ? "채용공고 (예시)" : o.source === "public" ? "채용공고 · 공공기관" : "채용공고 · 사람인"}</div>
+        <h2>{o.company}</h2>
         <PostingBadges o={o} />
-        {!demo && node.url && <div className="panel-btns"><a className="btn sm primary" href={node.url} target="_blank" rel="noreferrer">원문 보기<Icon name="link" /></a></div>}
-        <More>
-          <PostingBody o={o} url={null} />
-          {!demo && <button className="lm-link" onClick={() => onPostings(node.parentId!, node.id)}>이 직무 공고 모두 보기</button>}
-          <Notice type={demo ? "mock" : "job"} />
-        </More>
+        <p className="desc">{o.title}</p>
+        {demo ? <div className="panel-scrap"><button className="scrap-btn" disabled title="시연 모드에서는 스크랩할 수 없어요"><Icon name="star" /></button><span>시연 모드에서는 스크랩을 저장하지 않아요</span></div>
+          : <PostingScrap node={node} jobLabel={data.career.children.find((j) => j.id === node.parentId)?.label} />}
+        <PostingBody o={o} url={demo ? null : node.url ?? null} />
+        {!demo && <button className="btn ghost pt-all" onClick={() => onPostings(node.parentId!, node.id)}>이 직무 공고 모두 보기</button>}
+        <TodoList todoKey={"posting:" + node.id} defaults={o.checklist ?? CHECKLIST.posting} title="지원 체크리스트" />
+        {demo ? <Notice type="mock" /> : <Notice type="job" />}
       </>
     );
   }
-
-  // 진학/취업을 막 고른 자리: 추천 목록이 곧 답
-  if (node.kind === "root") {
-    const kids = childrenOf(data, mode, path);
-    return (
-      <>
-        <Head label={node.label} title={mode === "college" ? "추천 학과" : "추천 직무"} />
-        {statusMsg ? <div className={styles.statusBox}>{statusMsg}</div> : <p className="desc">내 기록과 가까운 순서예요. 눌러서 나와 어떻게 이어지는지 봐요.</p>}
-        {kids.length > 0 && <NextList list={kids} onPick={onPick} show={6} />}
-        {kids.some((k) => k.score != null) && <p className="lm-fine">연결도는 관련성일 뿐, 합격·취업 가능성이 아니에요.</p>}
-        {node.evidence.length > 0 && (
-          <More title="추천에 쓰인 내 프로젝트">
-            <ProjectRows ids={node.evidence} projects={projects} noteCount={noteCount} onOpen={onProject} />
-          </More>
-        )}
-        {demo && <Notice type="mock" />}
-      </>
-    );
-  }
-
   const isJob = node.kind === "recommend" && mode === "career";
   const isMajor = node.kind === "recommend" && mode === "college";
   const isSchool = node.kind === "target";
   const kids = node.id === current.id ? childrenOf(data, mode, path) : [];
-  const kindLabel = isMajor ? "추천 학과" : isJob ? "추천 직무" : demo ? "추천 대학" : "개설 대학";
+  const nextList = kids.filter((n) => n.kind !== "info");
+  const infos = INFO_LEAVES[mode];
+  const pids = node.kind === "info" || node.kind === "posting" ? [] : node.evidence;
+  const scrap = scrapInput(node);
+  const scrapped = scrap ? !!scrapOf(scrap.type, scrap.ref_id) : false;
+  const kindLabel = { root: "탐색 시작", recommend: isMajor ? "추천 학과" : "추천 직무", target: demo ? "추천 대학" : "개설 대학", info: "준비 정보", posting: demo ? "채용공고 (예시)" : "채용공고" }[node.kind];
+  const nextTitle = node.kind === "root" ? (mode === "college" ? "추천 학과" : "추천 직무") : isMajor ? (demo ? "추천 대학" : "개설 대학") : isJob ? (demo ? "채용공고 (예시)" : "채용공고") : "다음 선택";
   return (
     <>
-      <Head label={kindLabel} title={node.label} scrap={demo && (isSchool || isJob) ? star({} as ScrapInput) : star(scrapInput(node))} />
-      {isSchool && node.sub && <p className="desc">{node.sub}</p>}
-      {isSchool && !demo && admLabel(node) && <span className={"lm-adm adm-" + node.admission!.tone}>{admLabel(node)}</span>}
-      {/* "이게 나랑 무슨 관련?"이 먼저, 숫자는 그다음 (D037) */}
-      <Relation node={node} projects={projects} onProject={onProject} why={node.kind === "recommend"} via={isSchool && node.parentId ? findNode(data, mode, node.parentId) : null} />
-      <Meter node={node} demo={demo} />
+      <div className="panel-label">{kindLabel}</div>
+      <h2>{node.label}</h2>
+      <p className="desc">{node.desc || (node.kind === "info" ? node.sub + " · 이 단계에서 챙길 준비 항목이에요." : node.sub)}</p>
 
-      {(isJob || isMajor) && node.id === current.id && (
-        <>
-          <h3 className="section-title">{isJob ? (demo ? "채용공고 (예시)" : "채용공고") : demo ? "추천 대학" : "개설 대학"}{kids.length ? ` ${kids.length}` : ""}</h3>
-          {kids.length ? <NextList list={kids} onPick={onPick} />
-            : <p className="lm-fine">{isJob ? "지금 맞는 공고가 없어요. 자세히에서 다른 곳 공고를 찾아볼 수 있어요." : "이 학과의 개설 대학 정보가 아직 없어요."}</p>}
-        </>
+      {demo && node.kind !== "info" && <Notice type="mock" />}
+      {!demo && (node.kind === "root" || node.kind === "recommend") && <Notice type="score" />}
+      {isSchool && !demo && <AdmissionBox a={node.admission} />}
+      {(isMajor || isSchool) && <Notice type="school" />}
+      {statusMsg && node.kind === "root" && <div className={styles.statusBox}><b>추천 준비 중</b><br />{statusMsg}</div>}
+      {demo && (isSchool || isJob) && (
+        <div className="panel-scrap"><button className="scrap-btn" disabled title="시연 모드에서는 스크랩할 수 없어요"><Icon name="star" /></button><span>시연 모드에서는 스크랩을 저장하지 않아요</span></div>
       )}
-
-      {(isJob || isSchool) && (
-        <div className="panel-btns">
-          <button className="btn sm primary" onClick={() => onTemplate("portfolio-project")}><Icon name="file" />포트폴리오 만들기</button>
-          {isSchool && <button className="btn sm" onClick={() => onTemplate("altform-dongguk-2027")}>대체서식</button>}
+      {scrap && (
+        <div className="panel-scrap">
+          {readOnly ? <button className="scrap-btn" disabled title="시연 모드에서는 스크랩할 수 없어요"><Icon name="star" /></button> : <ScrapButton input={scrap} />}
+          <span>{readOnly ? "시연 모드에서는 저장하지 않아요" : scrapped ? "스크랩했어요" : "스크랩"}</span>
         </div>
       )}
 
-      <More>
-        {node.tags && node.tags.length > 0 && (
-          <>
-            <h4 className="lm-more-h">{demo ? "강점 키워드" : "겹친 키워드"} <span>점수표 칸 ← 내 기록의 낱말</span></h4>
-            <div className="tags">{node.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
-          </>
-        )}
-        {node.breadth != null && (
-          <p className="lm-fine">
-            연결도 = 넓이 {node.breadth} × 50% + 깊이 {node.depth} × 50%.
-            넓이는 내 프로젝트 전체에서 겹친 정도, 깊이는 가장 많이 겹친 프로젝트 하나에서 겹친 정도예요.
-          </p>
-        )}
-        {isSchool && !demo && <AdmissionBox a={node.admission} />}
-        {isJob && !demo && kids.length > 0 && <button className="lm-link" onClick={() => onPostings(node.id, null)}>공고 목록 크게 보기</button>}
-        {isJob && node.links && node.links.length > 0 && (
-          <>
-            <h4 className="lm-more-h">다른 곳에서 공고 찾기</h4>
+      {node.score != null && (
+        <div className="score-card">
+          <div className="score-top"><b>{demo ? "연결도" : "일치도"} <em>{demo ? "샘플" : "점수표"}</em></b><span>{node.score}{demo ? "%" : ""}</span></div>
+          <div className="bar"><i style={{ width: Math.min(100, node.score) + "%" }} /></div>
+          {node.breadth != null && <p className="panel-hint" style={{ marginTop: 6 }}>넓이 {node.breadth} · 깊이 {node.depth} (각 50%)</p>}
+        </div>
+      )}
+      {node.tags && node.tags.length > 0 && (
+        <>
+          <h3 className="section-title">{demo ? "강점 키워드" : "겹친 부분"}</h3>
+          <div className="tags">{node.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
+        </>
+      )}
+
+      {node.id === current.id && (nextList.length > 0 || isJob || isMajor) && (
+        <>
+          <h3 className="section-title">{nextTitle}</h3>
+          {nextList.length ? (
             <div className="next-list">
-              {node.links.map((l) => <a key={l.url} className="next-btn" href={l.url} target="_blank" rel="noreferrer">{dot("posting")}{l.label}<small>새 창</small></a>)}
+              {nextList.map((n) => (
+                <button key={n.id} className="next-btn" onClick={() => onPick(n)}>{dot(n.kind)}{n.label}{n.sub && <small>{n.sub}</small>}</button>
+              ))}
             </div>
-          </>
-        )}
-        {!demo && node.url && <a className="lm-link" href={node.url} target="_blank" rel="noreferrer">{isSchool ? "대학 홈페이지" : "커리어넷에서 자세히 보기"}</a>}
-        {(isMajor || isSchool) && <Notice type="school" />}
-        {isSchool && <Notice type="form" />}
-      </More>
+          ) : (
+            isJob && node.links?.length ? (
+              <div className="next-list">
+                {node.links.map((l) => (
+                  <a key={l.url} className="next-btn" href={l.url} target="_blank" rel="noreferrer">{dot("posting")}{l.label}<small>새 창 · 최신 공고</small></a>
+                ))}
+              </div>
+            ) : (
+              <div className={styles.statusBox}>{isJob ? "이 직무의 공고를 아직 찾지 못했어요." : "이 학과의 개설 대학 정보가 아직 없어요."}</div>
+            )
+          )}
+          {isJob && demo && <div className="panel-btns"><button className="btn sm primary" onClick={() => onPostings(node.id, null)}>채용공고 목록으로 이동</button></div>}
+        </>
+      )}
+
+      {pids.length > 0 && (
+        <>
+          <h3 className="section-title">{node.kind === "root" ? "내 프로젝트" : "연결된 프로젝트"}</h3>
+          <ProjectRows ids={pids} projects={projects} noteCount={noteCount} onOpen={onProject} />
+        </>
+      )}
+      {(isSchool || isJob) && (
+        <>
+          <h3 className="section-title">준비 정보</h3>
+          <div className="next-list">
+            {infos.map((n) => <button key={n.id} className="next-btn" onClick={() => onPick(n)}>{dot(n.kind)}{n.label}<small>{n.sub}</small></button>)}
+          </div>
+        </>
+      )}
+      {!demo && node.url && <div className="panel-btns"><a className="btn sm" href={node.url} target="_blank" rel="noreferrer">대학 홈페이지</a></div>}
+
+      {node.kind === "info" && (
+        <>
+          <div className="panel-btns">
+            {node.tpl && <button className="btn sm primary" onClick={() => onTemplate(node.tpl!)}><Icon name="file" />{node.tpl === "altform-dongguk-2027" ? "학교생활기록부 대체서식" : "프로젝트 포트폴리오"} 만들기</button>}
+            <button className="btn sm" onClick={() => onPick(current)}>← {current.label}</button>
+          </div>
+          {node.tpl?.startsWith("altform") && <Notice type="form" />}
+          {node.action === "todo" && current.kind !== "root" && (
+            <TodoList todoKey={(current.kind === "target" ? "university:" : "job:") + current.id}
+              defaults={current.kind === "target" ? CHECKLIST.university : CHECKLIST.job} title={current.label + " 준비 체크리스트"} />
+          )}
+        </>
+      )}
+      {isSchool && <TodoList todoKey={"university:" + node.id} defaults={CHECKLIST.university} />}
+      {isMajor && <TodoList todoKey={"major:" + node.id} defaults={CHECKLIST.major} />}
+      {isJob && <TodoList todoKey={"job:" + node.id} defaults={CHECKLIST.job} />}
       {demo && <Notice type="mock" />}
     </>
   );
@@ -801,6 +759,20 @@ function NotePanel({ note, projects, onProject }: { note: GraphNote; projects: G
 
 // ───────── 채용공고 목록 (시연 모드에서만 데이터가 있다) ─────────
 
+/** 채용공고 ★ (D016): 스크랩 화면의 '채용공고' 탭으로 모인다 */
+function PostingScrap({ node, jobLabel }: { node: ExNode; jobLabel?: string }) {
+  const { isScrapped, readOnly } = useStudent();
+  const input = postingScrapInput(node, jobLabel);
+  if (!input) return null;
+  const on = isScrapped(input.type, input.ref_id);
+  return (
+    <div className="panel-scrap">
+      <ScrapButton input={input} />
+      <span>{readOnly ? "시연 모드에서는 저장하지 않아요" : on ? "스크랩했어요 · 스크랩 > 채용공고에서 볼 수 있어요" : "공고 스크랩"}</span>
+    </div>
+  );
+}
+
 function Postings({ data, jobId, hi, onClose }: { data: ExploreData; jobId: string; hi: string | null; onClose: () => void }) {
   const job = data.career.children.find((j) => j.id === jobId);
   const list = data.career.next[jobId] ?? [];
@@ -830,6 +802,7 @@ function Postings({ data, jobId, hi, onClose }: { data: ExploreData; jobId: stri
                 <PostingBody o={n.posting} url={data.demo ? null : n.url ?? null} />
                 {data.demo && <><h5>내 메모 <span className="hint">· 시연 모드에서는 저장하지 않아요</span></h5>
                 <textarea className="memo" disabled placeholder="실제 채용공고가 연결되면 메모를 남길 수 있어요." /></>}
+                <TodoList todoKey={"posting:" + n.id} defaults={n.posting.checklist ?? CHECKLIST.posting} title="지원 체크리스트" />
               </div>
             </details>
           ))}

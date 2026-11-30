@@ -167,13 +167,13 @@ export async function prepareFile(fileName: string) {
   }
 }
 
-/** ② 올린 파일로 노트 만들기. 글자 PDF·DOCX 는 글을 추출하고, 사진은 파일만 저장 */
+/** ② 올린 파일로 노트 만들기. 글자 PDF·DOCX 는 글을 추출하고, 사진·스캔본은 글자를 읽는다 (D049) */
 export async function addFile(input: { recordId: string; project_id: string; title: string; fileName: string }) {
   const { userId } = await requireUser();
   return run(
     async (db) => {
       const { note } = await files.addFile(db, userId, input);
-      return { message: note ?? "파일이 추가되었어요 · 기록 확인을 다시 했어요" };
+      return { message: note ?? "" }; // 기본 안내 없음: ✓ 저장됨이 같은 말 (D054)
     },
     { regraph: true },
   );
