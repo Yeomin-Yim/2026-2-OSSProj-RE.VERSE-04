@@ -58,3 +58,35 @@ export function studentFactsText(
   if (removed.length) parts.push("", `### 학생이 이 프로젝트와 맞지 않는다고 뺀 태그 (중심 내용으로 쓰지 말 것): ${removed.join(", ")}`);
   return { text: parts.join("\n"), known };
 }
+
+/**
+ * AI 개요의 학생 글 인용 바로잡기 (D081):
+ * - 항목마다 학생 글 ID 는 그 항목 것(학생·role 은 역할에만)만 인정한다.
+ * - 근거가 학생 글뿐이면 AI 글 대신 학생 글을 그대로 둔다 — 기록 근거 없이 덧붙인 말은 버린다.
+ */
+export function enforceStudentCitations<K extends string>(
+  fields: Record<K, { text: string; sids: string[] }>,
+  student: Record<string, StudentField> | null,
+): { fields: Record<K, { text: string; sids: string[] }>; problems: string[] } {
+  const problems: string[] = [];
+  const out = {} as Record<K, { text: string; sids: string[] }>;
+  for (const key of Object.keys(fields) as K[]) {
+    const f = fields[key];
+    const sids = f.sids.filter((sid) => !isStudentFieldSid(sid) || sid === studentSid(key));
+    if (sids.length !== f.sids.length) problems.push(`${key}: 다른 항목의 학생 글 근거를 뺌`);
+    const recordSids = sids.filter((sid) => !isStudentFieldSid(sid));
+    const own = student?.[key]?.text?.trim() ?? "";
+    if (f.text.trim() && !recordSids.length) {
+      if (own && sids.length) {
+        if (f.text.trim() !== own) problems.push(`${key}: 학생 글만 근거라 학생 글 그대로`);
+        out[key] = { text: own, sids: [studentSid(key)] };
+      } else {
+        problems.push(`${key}: 근거가 없어 비움`);
+        out[key] = { text: "", sids: [] };
+      }
+    } else {
+      out[key] = { text: f.text, sids };
+    }
+  }
+  return { fields: out, problems };
+}

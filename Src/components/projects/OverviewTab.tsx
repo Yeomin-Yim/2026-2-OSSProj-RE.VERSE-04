@@ -35,7 +35,8 @@ export function OverviewTab({ projectId, overview, ai, records }: {
   }
   const dirty = FIELDS.some(([key]) => draft[key] !== overview[key]);
   // 학생이 아직 저장하지 않아 AI 글이 그대로 보이는 상태: 고치지 않아도 "확인하고 저장"할 수 있다
-  const unconfirmed = !!ai && FIELDS.every(([key]) => overview[key] === (ai[key]?.text ?? ""));
+  // AI 글이 하나도 없으면 확인할 것도 없다: 빈 6칸을 학생 개요로 저장하지 않게 (D081)
+  const unconfirmed = !!ai && FIELDS.some(([key]) => !!ai[key]?.text) && FIELDS.every(([key]) => overview[key] === (ai[key]?.text ?? ""));
   const [editKey, setEditKey] = useState<keyof Overview | null>(null);
   const [openKey, setOpenKey] = useState<keyof Overview | null>(null);
   const set = (key: keyof Overview, value: string) => setDraft((d) => ({ ...d, [key]: value }));
@@ -90,6 +91,8 @@ export function OverviewTab({ projectId, overview, ai, records }: {
                 <span className="ov-label">{label}</span>
                 <span className="ov-meta">
                   {kept && <span className="ov-kept" title="AI로 다시 정리해도 내가 쓴 내용이 그대로 유지돼요">✓ 내 글 유지</span>}
+                  {/* AI 가 정리했지만 이 항목은 근거가 없어 비운 경우: 고장이 아니라 기록에 없다는 뜻 (D080) */}
+                  {ai && !sug?.text && !draft[key] && <span className="ov-kept" title="기록 문장에서 이 항목의 근거를 찾지 못해 AI가 비워 뒀어요. 직접 적거나 자료를 더 올려 주세요.">기록에서 근거를 못 찾았어요</span>}
                   {differs && (
                     <button type="button" className="ov-sug" aria-expanded={open} onClick={() => setOpenKey(open ? null : key)}>
                       AI 제안{sug!.sids.some(isStudentFieldSid) ? " · 내 글 바탕" : ""}

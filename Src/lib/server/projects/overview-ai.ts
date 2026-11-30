@@ -3,13 +3,13 @@
 // 결과는 experiences(source=ai) 에 저장한다. 학생이 고친 글(source=student)은 건드리지 않는다.
 // 프롬프트 초안: 이영민 검토 전. 고칠 때는 OVERVIEW_PROMPT 만 바꾸면 된다.
 
-import { evidenceText, keepCited, keywordLabel, studentFactsText, type Cited } from "../../core/index.ts";
+import { enforceStudentCitations, evidenceText, keepCited, keywordLabel, studentFactsText, type Cited } from "../../core/index.ts";
 import { callJson } from "../openai.ts";
 import type { Db } from "../auth";
 import { getStudentOverview, listRecords, loadTagEdits, OVERVIEW_KEYS, writeOverview, type AiOverview } from "./projects";
 
 const OVERVIEW_PROMPT = `너는 RE:Cord의 경험 정리 도구다. 고등학생 한 명이 한 프로젝트에서 남긴 기록 문장을 읽고, 경험 요소 6항목으로 정리한다.
-입력은 기록마다 "## 제목 (날짜)" 머리줄과 그 아래 "[문장ID] 문장" 줄이다.
+입력은 기록마다 "## 제목 (날짜 · 종류)" 머리줄과 그 아래 "[문장ID] 문장" 줄이다. 메모·회고는 학생 본인이 쓴 글이고, 문서·발표자료는 팀 문서일 수 있어 팀 전체가 한 일과 본인이 한 일을 구분한다. 긴 문서는 일부 문장만 들어 있다.
 
 항목
 - role(역할): 학생 본인이 맡은 역할. 팀 전체가 한 일과 구분한다.
@@ -56,7 +56,11 @@ export async function generateOverview(db: Db, projectId: string) {
   const { json, usage } = await callJson<Record<string, Cited>>("overview", OVERVIEW_SCHEMA, [
     { type: "input_text", text: `${OVERVIEW_PROMPT}\n\n${factsBlock}## 기록\n${text}` },
   ]);
-  const { fields, problems } = keepCited(json as AiOverview, known);
+  const checked = keepCited(json as AiOverview, known);
+  // 학생 글 근거는 자기 항목 것만, 학생 글만 근거면 학생 글 그대로 (D081)
+  const fixed = enforceStudentCitations(checked.fields, student);
+  const fields = fixed.fields as AiOverview;
+  const problems = [...checked.problems, ...fixed.problems];
   if (problems.length) console.warn("개요 AI 바로잡음:", problems);
   console.info("개요 AI 사용량:", { ...usage, problems });
 

@@ -259,7 +259,7 @@ export async function saveOverview(db: Db, projectId: string, overview: Overview
   await writeOverview(db, projectId, "student", fields);
 }
 
-/** 학생이 저장한 개요 행의 항목들 (버린 AI 표현 포함). 개요 글이 없으면 null */
+/** 학생이 저장한 개요 행의 항목들 (버린 AI 표현 포함). 저장한 적이 없으면 null */
 export async function getStudentOverview(db: Db, projectId: string): Promise<Record<string, StudentField> | null> {
   const { data, error } = await db
     .from("experiences")
@@ -269,7 +269,8 @@ export async function getStudentOverview(db: Db, projectId: string): Promise<Rec
     .eq("source", "student")
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return data && hasOverviewText(data.fields) ? (data.fields as Record<string, StudentField>) : null;
+  // 저장한 적 있는 개요면 6칸이 모두 비어도 돌려준다: 버린 AI 표현이 사라지지 않게 (D081)
+  return data && isSavedOverview(data.fields) ? (data.fields as Record<string, StudentField>) : null;
 }
 
 /** 프로젝트 개요 행을 출처별로 한 줄씩 저장한다 (있으면 고침) */
