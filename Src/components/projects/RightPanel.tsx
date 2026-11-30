@@ -153,14 +153,15 @@ export function RightPanel(props: Props) {
         <>
           {view && <div className="mascot-view">{view.text}</div>}
           <div className="mascot-btns">
+            {/* 창을 열거나 탭을 옮겨도 마스코트는 보던 말을 그대로 한다 (닫기를 눌러야 돌아간다) */}
             {viewing === "period" ? (
-              <button className="btn sm primary" onClick={() => { setViewing(null); props.onEditProject(); }}>수정</button>
+              <button className="btn sm primary" onClick={props.onEditProject}>수정</button>
             ) : viewing === "evidence" ? (
-              <button className="btn sm primary" onClick={() => { setViewing(null); props.onAddNote(); }}>자료 올리기</button>
+              <button className="btn sm primary" onClick={props.onAddNote}>자료 올리기</button>
             ) : view?.from === "answer" ? (
               <button className="btn sm primary" onClick={() => { setViewing(null); act(viewing); }}>고치기</button>
             ) : (
-              <button className="btn sm primary" onClick={() => { setViewing(null); props.onShowOverview(); }}>{view ? "개요에서 고치기" : "개요 탭 가기"}</button>
+              <button className="btn sm primary" onClick={props.onShowOverview}>{view ? "개요에서 고치기" : "개요 탭 가기"}</button>
             )}
             <button className="btn sm ghost" onClick={() => setViewing(null)}>닫기</button>
           </div>
