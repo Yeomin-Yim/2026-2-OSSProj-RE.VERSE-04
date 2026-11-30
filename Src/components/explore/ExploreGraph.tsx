@@ -31,6 +31,9 @@ import {
 import { AddGraphNoteModal, NoteDock, ProjectDock } from "./NoteDock";
 import styles from "./explore.module.css";
 
+/** 좌표를 소수 둘째 자리로 — 서버(Node)와 브라우저의 cos·sin 끝자리가 달라 생기는 hydration 경고 방지 (D092) */
+const q = (v: number) => Math.round(v * 100) / 100;
+
 export interface ExplorePlace { mode: Mode | null; path: string[]; sel: string | null }
 
 interface Props {
@@ -346,7 +349,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     const tx = (isNote ? r * 1.2 : r) + 8;
     const ty = n.sub ? -fs * 0.55 : 0;
     return (
-      <g key={gen + ":" + n.id} data-node={n.id} transform={`translate(${n.x} ${n.y})`}
+      <g key={gen + ":" + n.id} data-node={n.id} transform={`translate(${q(n.x)} ${q(n.y)})`}
         className={[styles.node, isNote ? styles.note : "", dimNode(n) ? styles.dim : ""].join(" ")}
         role="button" tabIndex={0} aria-label={`${n.label}${n.sub ? ", " + n.sub : ""}`} aria-pressed={on}
         onClick={() => { if (n.kind !== "note" && n.kind !== "project") onNodeClick(n); }}
@@ -391,7 +394,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     const w = (l.label?.length ?? 0) * fs * 0.95 + 8 * k, h = fs + 5 * k;
     return (
       <g key={gen + ":" + l.s + ">" + l.t + i} className={delay >= 0 ? styles.fade : undefined} style={delay >= 0 ? { animationDelay: delay + 260 + "ms" } : undefined}>
-        <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={color} strokeWidth={width} strokeDasharray={l.kind === "evidence" ? "4 4" : undefined} />
+        <line x1={q(a.x)} y1={q(a.y)} x2={q(b.x)} y2={q(b.y)} stroke={color} strokeWidth={width} strokeDasharray={l.kind === "evidence" ? "4 4" : undefined} />
         {showLabel && (
           <g>
             <rect x={mx - w / 2} y={my - h / 2} width={w} height={h} rx={4 * k} className={styles.edgeLabelBg} />
@@ -449,9 +452,9 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
                 <g aria-hidden="true">
                   {STARS.links.map((l, i) => {
                     const a = STARS.nodes[+l.s.slice(2)], b = STARS.nodes[+l.t.slice(2)];
-                    return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="rgba(128,165,222,.18)" strokeWidth={0.5} />;
+                    return <line key={i} x1={q(a.x)} y1={q(a.y)} x2={q(b.x)} y2={q(b.y)} stroke="rgba(128,165,222,.18)" strokeWidth={0.5} />;
                   })}
-                  {STARS.nodes.map((s) => <circle key={s.id} cx={s.x} cy={s.y} r={s.r} fill={(s.tone ?? 0) > 0.8 ? "rgba(128,165,222,.38)" : "rgba(128,165,222,.2)"} />)}
+                  {STARS.nodes.map((s) => <circle key={s.id} cx={q(s.x)} cy={q(s.y)} r={q(s.r)} fill={(s.tone ?? 0) > 0.8 ? "rgba(128,165,222,.38)" : "rgba(128,165,222,.2)"} />)}
                 </g>
                 {layout.links.map(renderLink)}
                 {nodes.map(renderNode)}

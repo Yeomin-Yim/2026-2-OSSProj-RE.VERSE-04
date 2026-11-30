@@ -29,7 +29,9 @@ const C = {
   node: "#8f8f96",
   nodeDone: "#a9a9b0",
   nodeHi: "#dadade",
-  accent: "#a882ff",
+  // 시그니처 코발트 블루(--primary). 어두운 바탕 위 선은 같은 색을 조금 밝혀서 잘 보이게 (D092)
+  accent: "#2C6CCB",
+  accentLine: "#5B93E6",
   link: "255,255,255",
   label: "220,221,222",
 };
@@ -190,7 +192,7 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
       const on = edgeOn(l) || (sel?.type === "edge" && sel.key === l.key) || s.hoverEdge === l.key;
       const base = l.weak ? 0.1 : 0.16 + 0.22 * rel;
       const alpha = on ? base + (0.85 - base) * fade : base * (1 - 0.75 * fade * (F ? 1 : 0));
-      g.strokeStyle = on && fade > 0.02 ? hexA(C.accent, alpha) : `rgba(${C.link},${alpha})`;
+      g.strokeStyle = on && fade > 0.02 ? hexA(C.accentLine, alpha) : `rgba(${C.link},${alpha})`;
       g.lineWidth = ((l.weak ? 0.8 : 1 + 1.4 * rel) * (on ? 1.4 : 1)) / Math.sqrt(v.k);
       if (l.weak) g.setLineDash([4 / v.k, 4 / v.k]); else g.setLineDash([]);
       g.beginPath(); g.moveTo(l.s.x, l.s.y); g.lineTo(l.t.x, l.t.y); g.stroke();
@@ -206,7 +208,7 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
       g.fillStyle = center ? C.accent : near && fade > 0.02 ? mix(p.done ? C.nodeDone : C.node, C.nodeHi, fade) : p.done ? C.nodeDone : C.node;
       g.beginPath(); g.arc(p.x, p.y, p.r * (center ? 1.15 : 1), 0, Math.PI * 2); g.fill();
       if (sel?.type === "node" && sel.id === p.id) {
-        g.strokeStyle = hexA(C.accent, 0.55); g.lineWidth = 1.6 / v.k;
+        g.strokeStyle = hexA(C.accentLine, 0.7); g.lineWidth = 1.6 / v.k;
         g.beginPath(); g.arc(p.x, p.y, p.r * 1.15 + 4 / v.k, 0, Math.PI * 2); g.stroke();
       }
     }
