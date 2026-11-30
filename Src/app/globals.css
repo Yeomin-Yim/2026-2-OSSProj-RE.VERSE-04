@@ -1494,3 +1494,30 @@ body.note-dragging .proj-item.drop-ok,body.note-dragging .imp-chip.drop-ok{trans
 .ctx-menu button.danger{color:var(--danger)}
 .ctx-menu button.danger:hover{background:#FDECEC}
 body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
+
+/* 확인할 노트: 제목을 눌러 본문 펼치기 (D097) */
+.imp-ask-title{display:flex;align-items:center;gap:8px;width:100%;padding:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
+.imp-ask-title b{flex:1;min-width:0;color:var(--navy)}
+.imp-ask-title span{flex:none;display:inline-flex;align-items:center;gap:2px;font-size:11.5px;font-weight:700;color:var(--primary)}
+.imp-ask-title span svg{width:13px;height:13px}
+.imp-ask-title:hover b{text-decoration:underline;text-underline-offset:3px}
+.imp-ask-body{margin:8px 0 2px;max-height:180px;overflow:auto;padding:10px 12px;border-radius:10px;background:#fff;border:1px solid #F6E7A8;font-size:12.5px;line-height:1.7;color:var(--text);white-space:pre-wrap;word-break:keep-all;animation:fadein .2s ease}
+.imp-ask-loading{color:var(--hint)}
+
+/* ───────── 진로 탐색 도구 줄 (D098) ─────────
+   관점 5개 → 버튼 하나 + 펼침 목록. 자물쇠는 도구 줄 맨 끝(처음부터와 겹치지 않게). */
+.lens-pick{position:relative}
+.lens-pick-btn{display:inline-flex;align-items:center;gap:6px}
+.lens-pick-btn svg{width:13px;height:13px;color:var(--hint);transition:transform .2s}
+.lens-pick-btn.active svg{transform:rotate(180deg)}
+.lens-pick-k{padding:1px 6px;border-radius:6px;background:var(--lav);color:var(--primary);font-size:10.5px;font-weight:800}
+.lens-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:20;width:260px;padding:6px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 12px 32px rgba(27,42,74,.16);animation:popin .14s ease}
+.lens-opt{display:flex;flex-direction:column;gap:2px;width:100%;padding:9px 11px;border:0;border-radius:10px;background:none;font:inherit;text-align:left;cursor:pointer}
+.lens-opt b{font-size:13px;color:var(--navy)}
+.lens-opt small{font-size:11.5px;line-height:1.45;color:var(--sub);word-break:keep-all}
+.lens-opt:hover:not(:disabled){background:#F3F6FC}
+.lens-opt.on{background:var(--lav)}
+.lens-opt.on b{color:var(--primary)}
+.lens-opt:disabled{opacity:.45;cursor:default}
+.g-lock.g-lock-inline{position:static;width:32px;height:32px;border:1px solid transparent}
+.lm .toolbar-actions{align-items:center}

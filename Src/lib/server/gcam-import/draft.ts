@@ -65,6 +65,10 @@ export interface ImportResult {
  * 오전 과목 칸은 코드가 과목 프로젝트('국어' 등, 학기 구분 없이 축적)에 넣고,
  * 나머지 칸은 AI 가 묶는다. AI 결과가 단위를 빠뜨리거나 겹치면 다시 묻지 않고 규칙으로 바로잡는다(resolveAssignment).
  */
+/** 빠른 묶기를 먼저 써 볼지 (끄려면 GCAM_FAST_GROUP=0). 꼼꼼한 묶기의 생각 정도는 group.ts 와 같은 환경 변수 */
+const FAST_GROUP = process.env.GCAM_FAST_GROUP !== "0";
+const GROUP_CAREFUL = (process.env.OPENAI_GROUP_EFFORT as "low" | "medium" | undefined) || "medium";
+
 export async function buildDraft(units: GcamUnit[], existing: ExistingProject[]) {
   const { sessions, dropped } = parseSessions(units);
   const unitText = new Map(units.map((u) => [u.id, u.text]));
@@ -100,7 +104,22 @@ export async function buildDraft(units: GcamUnit[], existing: ExistingProject[])
     // 과목·일반 활동 프로젝트는 코드 담당이라 AI 에게 보이지 않는다 (보이면 '기타' 칸을 '국어'에 붙이곤 했다)
     const subjects = new Set([...draft.projects.map((p) => p.title), GENERAL_PROJECT]);
     const aiExisting = existing.filter((p) => !subjects.has(p.title.trim()));
-    const { json, usage: u } = await groupSessions(sessionsText(rest), aiExisting);
+    // 빠른 묶기와 꼼꼼한 묶기를 함께 보낸다 (D096). 빠른 쪽(≈10초)이 칸을 하나도 빠뜨리지 않고 번호도 다 맞으면 그걸 쓰고
+    // 꼼꼼한 쪽(40~75초)은 그만둔다. 하나라도 빠뜨렸으면 지금까지처럼 꼼꼼한 결과를 기다린다 (low 실측: 빠뜨린 칸 5, 2026-11-23)
+    const text = sessionsText(rest);
+    const stop = new AbortController();
+    const careful = groupSessions(text, aiExisting, GROUP_CAREFUL, stop.signal);
+    careful.catch(() => {}); // 빠른 쪽을 쓰고 그만둘 때 처리 안 된 거부가 남지 않게
+    let picked: Awaited<typeof careful> | null = null;
+    if (FAST_GROUP) {
+      const fast = await groupSessions(text, aiExisting, "low").catch(() => null);
+      if (fast) {
+        const check = resolveAssignment(rest, [...fast.json.projects.flatMap((p) => p.notes.map((n) => n.unit_ids)), ...fast.json.unassigned.map((n) => n.unit_ids), ...fast.json.excluded.map((e) => e.unit_ids)]);
+        if (!check.missing.length && !check.fixes.length) { picked = fast; stop.abort(); }
+        else usage.push({ ...fast.usage, problems: [`빠른 묶기 버림: 빠진 칸 ${check.missing.length} · 고친 곳 ${check.fixes.length}`] });
+      }
+    }
+    const { json, usage: u } = picked ?? (await careful);
     const notes = json.projects.flatMap((p) => p.notes);
     // 묶음 순서: 프로젝트 노트 → 미분류 → 제외. 겹치면 앞쪽이 이긴다
     const { groups, missing, fixes } = resolveAssignment(rest, [

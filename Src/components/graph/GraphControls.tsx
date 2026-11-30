@@ -81,11 +81,11 @@ export function ZoomControls({ onIn, onOut, onFit, disabled }: { onIn: () => voi
 }
 
 /** 오른쪽 위 작은 자물쇠 (배경 투명). 잠기면 파랗게 */
-export function LockButton({ c }: { c: GraphControl }) {
+export function LockButton({ c, inline = false }: { c: GraphControl; inline?: boolean }) {
   return (
     <button
       type="button"
-      className={"g-lock" + (c.locked ? " on" : "")}
+      className={"g-lock" + (inline ? " g-lock-inline" : "") + (c.locked ? " on" : "")}
       aria-pressed={c.locked}
       aria-label={c.locked ? "그래프 고정 풀기" : "그래프를 지금 화면으로 고정"}
       title={c.locked ? "고정 풀기" : "지금 화면으로 고정 (스크롤이 편해져요)"}

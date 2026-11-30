@@ -93,6 +93,18 @@ export async function answerImportAsk(id: string, recordId: string, projectId: s
   return r;
 }
 
+/** 확인할 노트의 본문: 학생이 읽어 보고 어디 둘지 고르게 (D097). 내 기록만 읽힌다(RLS) */
+export async function importNoteText(recordId: string) {
+  const { supabase } = await requireUser();
+  return attempt(async () => {
+    const { data, error } = await supabase.from("records").select("current_version, record_versions ( version, raw_text, sentences )").eq("id", recordId).single();
+    if (error) throw new Error("노트를 읽지 못했어요.");
+    const v = (data.record_versions as { version: number; raw_text: string | null; sentences: { text: string }[] | null }[]).find((x) => x.version === data.current_version);
+    const text = v?.sentences?.length ? v.sentences.map((x) => x.text).join(" ") : v?.raw_text ?? "";
+    return { text };
+  });
+}
+
 /** 결과를 봤다 (진행 칩을 내린다) */
 export async function markImportSeen(id: string) {
   const { supabase } = await requireUser();

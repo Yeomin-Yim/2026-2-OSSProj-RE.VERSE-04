@@ -260,7 +260,6 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     scrollTo("exDock");
     return true;
   }
-  const defaultPids = () => (dock?.type === "project" ? [dock.id] : dock?.type === "note" ? notes.find((n) => n.id === dock.id)?.project_ids ?? [] : []);
 
   // ───── 끌기: 빈 곳 = 화면 이동, 노트·프로젝트 = 위치 옮기기
   const drag = useRef<{ id: number; sx: number; sy: number; vx: number; vy: number; moved: boolean; node?: LNode } | null>(null);
@@ -464,24 +463,20 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
                 </span>
               ))}
             </div>
+            {/* 관점 5개를 버튼 하나로 (D098): 버튼이 줄바꿈되던 문제. 누르면 설명과 함께 고른다 */}
             {mode && data[mode].lenses && (
-              <div className="lens-tabs" role="tablist" aria-label="추천 관점">
-                {(Object.keys(LENS_LABEL) as LensKey[]).map((k) => (
-                  <button key={k} role="tab" aria-selected={lens === k}
-                    title={data[mode].lenses?.[k]?.length ? LENS_HINT[k] : k === "deep" ? "지금 기록으로는 종합과 같은 결과예요. 한 프로젝트를 더 깊게 기록하면 달라져요." : "이 관점으로 겹치는 학과·직무가 아직 없어요."}
-                    className={"tool-btn" + (lens === k ? " active" : "")}
-                    disabled={!data[mode].lenses?.[k]?.length}
-                    onClick={() => { setLens(k); setPath([]); setSel(null); setPostings(null); setMoved({}); }}>
-                    {LENS_LABEL[k]}
-                  </button>
-                ))}
-              </div>
+              <LensPicker
+                lens={lens}
+                has={(k) => !!data[mode].lenses?.[k]?.length}
+                onPick={(k) => { setLens(k); setPath([]); setSel(null); setPostings(null); setMoved({}); }}
+              />
             )}
             <div className="toolbar-actions">
-              {mode && <button className="tool-btn add" onClick={() => setAdding(defaultPids())}>+ 노트 추가</button>}
-              {mode && <button className="tool-btn" disabled={revealing || loading} onClick={() => generate(900)} title="생성 모션 다시 보기">↻ 다시 보기</button>}
               {mode && path.length > 0 && <button className="tool-btn" onClick={back}>← 이전</button>}
+              {/* 다시 탐색: 고른 길(대학·취업)의 처음으로 돌아가 추천을 다시 펼친다. 처음부터: 길 고르기부터 (D098) */}
+              {mode && <button className="tool-btn" disabled={revealing || loading} onClick={() => { setPath([]); setPostings(null); setMoved({}); generate(700); }} title="이 길의 추천을 처음부터 다시 펼쳐요">↻ 다시 탐색</button>}
               <button className="tool-btn" onClick={reset}>처음부터</button>
+              <LockButton c={control} inline />
             </div>
           </div>
 
@@ -538,7 +533,6 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
             <span><i className="sq" />프로젝트</span>
             <span><i className="nt" />진로탐색 노트</span>
           </div>
-          <LockButton c={control} />
           <GraphHint c={control} />
           <ZoomControls disabled={control.locked} onIn={() => zoomBy(1.3)} onOut={() => zoomBy(1 / 1.3)} onFit={() => { setInstant(false); fit(); }} />
         </section>
@@ -797,6 +791,41 @@ function NotePanel({ note, projects, onProject }: { note: GraphNote; projects: G
       ) : <div className="hint">연결된 프로젝트가 없어요.</div>}
       <p className="panel-hint">노트 노드를 끌어서 위치를 옮길 수 있어요.</p>
     </>
+  );
+}
+
+/** 추천 관점 고르기: 버튼 하나 + 펼치는 목록 (D098) */
+function LensPicker({ lens, has, onPick }: { lens: LensKey; has: (k: LensKey) => boolean; onPick: (k: LensKey) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", out);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", out); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="lens-pick" ref={box}>
+      <button type="button" className={"tool-btn lens-pick-btn" + (open ? " active" : "")} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className="lens-pick-k">관점</span>{LENS_LABEL[lens]}<Icon name="chevD" />
+      </button>
+      {open && (
+        <div className="lens-pop" role="listbox" aria-label="추천 관점">
+          {(Object.keys(LENS_LABEL) as LensKey[]).map((k) => {
+            const ok = has(k);
+            return (
+              <button key={k} type="button" role="option" aria-selected={lens === k} disabled={!ok} className={"lens-opt" + (lens === k ? " on" : "")}
+                onClick={() => { onPick(k); setOpen(false); }}>
+                <b>{LENS_LABEL[k]}</b>
+                <small>{ok ? LENS_HINT[k] : k === "deep" ? "지금 기록으로는 종합과 같아요. 한 프로젝트를 더 깊게 기록하면 달라져요." : "이 관점으로 겹치는 곳이 아직 없어요."}</small>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 

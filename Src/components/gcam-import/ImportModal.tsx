@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  answerImportAsk, discardImport, getActiveImport, markImportSeen, pollImport, runImportInBackground, saveReadyImport, startImport, undoImport,
+  answerImportAsk, discardImport, getActiveImport, importNoteText, markImportSeen, pollImport, runImportInBackground, saveReadyImport, startImport, undoImport,
 } from "@/app/(app)/projects/importActions";
 import type { ImportBrief } from "@/lib/server/gcam-import/import";
 import type { ImportResult } from "@/lib/server/gcam-import/draft";
@@ -268,6 +268,33 @@ export function ImportModal({ onClose }: Props) {
   );
 }
 
+/** 확인할 노트: 제목을 누르면 본문이 펼쳐진다 — 읽어 봐야 어디 둘지 고를 수 있다 (D097) */
+function AskNote({ recordId, title }: { recordId: string; title: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next && text === null && !failed) {
+      void importNoteText(recordId).then((r) => (r.ok ? setText(r.text) : setFailed(true)), () => setFailed(true));
+    }
+  }
+  return (
+    <>
+      <button type="button" className="imp-ask-title" aria-expanded={open} onClick={toggle}>
+        <b>{title}</b>
+        <span>{open ? "접기" : "내용 보기"}<Icon name={open ? "chevD" : "chevR"} /></span>
+      </button>
+      {open && (
+        <div className="imp-ask-body">
+          {failed ? "내용을 불러오지 못했어요." : text === null ? <span className="imp-ask-loading">불러오는 중…</span> : text || "(내용 없음)"}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** 결과 한 장 (D039): 어디에 몇 개 들어갔는지 · 확인할 노트 2개씩 · 되돌리기 */
 function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
   result: ImportResult; busy: boolean;
@@ -296,7 +323,7 @@ function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
           <h4>이 노트는 어디 거예요? <span>{open.length > ASK_AT_ONCE ? `${open.length}개 중 ${ASK_AT_ONCE}개` : `${open.length}개`}</span></h4>
           {now.map((a) => (
             <div key={a.record_id} className="imp-ask">
-              <b>{a.title}</b>
+              <AskNote recordId={a.record_id} title={a.title} />
               <p>{a.question}</p>
               <div className="imp-ask-opts">
                 {a.options.map((o) => (
