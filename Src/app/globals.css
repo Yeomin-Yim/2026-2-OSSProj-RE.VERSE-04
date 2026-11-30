@@ -1169,3 +1169,11 @@ span.nv-pno{color:var(--sub)}
 /* 마스코트 칸: 칩을 눌러 정리된 문장 보기 (D062) */
 .mascot-view{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#F7F9FD;font-size:12.5px;line-height:1.65;color:var(--ink,#1B2A4A);white-space:pre-wrap;max-height:180px;overflow:auto;word-break:keep-all}
 .mascot-panel .chip.sel{outline:2px solid var(--primary);outline-offset:1px}
+
+/* 마스코트 대사: 한 글자씩 (D064) */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.type-caret{display:inline-block;width:2px;height:1em;margin-left:1px;vertical-align:-2px;background:currentColor;opacity:.6;animation:caret .8s steps(1) infinite}
+@keyframes caret{50%{opacity:0}}
+.mascot-btns{transition:opacity .2s}
+.mascot-btns.typing{opacity:0;visibility:hidden}
+.type-rest{visibility:hidden}

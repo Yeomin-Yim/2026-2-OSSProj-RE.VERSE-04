@@ -9,6 +9,7 @@ import Link from "next/link";
 import { saveAnswer, updateProject } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
 import { Mascot } from "@/components/ui/Mascot";
+import { Typewriter } from "@/components/ui/Typewriter";
 import { useAction, useToast } from "@/components/ui/Toast";
 import { CHECK_LABEL, CHECK_ORDER, type CheckKey } from "@/lib/core/index.ts";
 import { ymd } from "./format";
@@ -127,6 +128,13 @@ export function RightPanel(props: Props) {
     : periodGuess ? `자료를 보니 ${md(project.start_date ?? guess.from)}부터 ${md(guess.to)}까지 한 것 같아. 맞아?`
     : g ? SAY[g.key].say : "이 프로젝트는 포트폴리오에 쓸 준비가 됐어!";
 
+  // 말이 바뀔 때마다 처음부터 한 글자씩: 말풍선 → 아래 문장 → 버튼 (D064). 패널을 누르면 바로 끝까지
+  const line = `${say}\u0000${view?.text ?? ""}`;
+  const [typing, setTyping] = useState({ line, bubble: false, below: false, skip: false });
+  if (typing.line !== line) setTyping({ line, bubble: false, below: false, skip: false });
+  const typedAll = typing.skip || (typing.bubble && (!view || typing.below));
+  const skipTyping = () => { if (!typedAll) setTyping((t) => ({ ...t, skip: true })); };
+
   // 과목·일반 활동은 '수업 기록을 모으는 곳'. 포트폴리오 항목(역할·문제…)을 묻는 건 말이 안 된다
   if (props.classLike) {
     return (
@@ -143,16 +151,22 @@ export function RightPanel(props: Props) {
   }
 
   return (
-    <div className="card panel mascot-panel">
+    <div className="card panel mascot-panel" onClick={skipTyping}>
       <div className="mascot-row">
         <Mascot mood={!g && !answering ? "happy" : undefined} />
-        <div className="mascot-bubble" role="status" aria-live="polite">{say}</div>
+        <div className="mascot-bubble" role="status" aria-live="polite">
+          <Typewriter key={line} text={say} skip={typing.skip} onDone={() => setTyping((t) => (t.line === line ? { ...t, bubble: true } : t))} />
+        </div>
       </div>
 
       {viewing && !answering ? (
         <>
-          {view && <div className="mascot-view">{view.text}</div>}
-          <div className="mascot-btns">
+          {view && (
+            <div className="mascot-view">
+              <Typewriter key={line} text={view.text} speed={14} start={typing.bubble || typing.skip} skip={typing.skip} onDone={() => setTyping((t) => (t.line === line ? { ...t, below: true } : t))} />
+            </div>
+          )}
+          <div className={"mascot-btns" + (typedAll ? "" : " typing")}>
             {/* 창을 열거나 탭을 옮겨도 마스코트는 보던 말을 그대로 한다 (닫기를 눌러야 돌아간다) */}
             {viewing === "period" ? (
               <button className="btn sm primary" onClick={props.onEditProject}>수정</button>
@@ -186,18 +200,18 @@ export function RightPanel(props: Props) {
           </div>
         </div>
       ) : periodGuess ? (
-        <div className="mascot-btns">
+        <div className={"mascot-btns" + (typedAll ? "" : " typing")}>
           <button className="btn sm primary" disabled={pending} onClick={acceptGuess}>{pending ? "저장 중…" : "맞아"}</button>
           <button className="btn sm ghost" onClick={props.onEditProject}>고칠래</button>
           {guides.length > 1 && <button className="btn sm ghost" onClick={() => setAt((i) => (i + 1) % guides.length)}>다른 거</button>}
         </div>
       ) : g ? (
-        <div className="mascot-btns">
+        <div className={"mascot-btns" + (typedAll ? "" : " typing")}>
           <button className="btn sm primary" onClick={() => act(g.key)}>{SAY[g.key].cta}</button>
           {guides.length > 1 && <button className="btn sm ghost" onClick={() => setAt((i) => (i + 1) % guides.length)}>다른 거</button>}
         </div>
       ) : (
-        <div className="mascot-btns">
+        <div className={"mascot-btns" + (typedAll ? "" : " typing")}>
           <Link className="btn sm primary" href="/portfolio"><Icon name="file" />포트폴리오 만들기</Link>
         </div>
       )}
