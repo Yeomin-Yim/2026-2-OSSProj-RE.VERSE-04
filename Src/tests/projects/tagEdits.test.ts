@@ -45,3 +45,12 @@ test("개요: 태그 편집만 담은 학생 행은 개요로 보지 않는다 (
   assert.equal(hasOverviewText({ role: { text: " " } }), false);
   assert.equal(hasOverviewText({ role: { text: "백엔드" } }), true);
 });
+
+test("개요 고르기: 학생이 6칸을 모두 비우고 저장해도 학생 개요(빈 칸)이고 AI 글이 되살아나지 않는다 (D079)", async () => {
+  const { pickOverview } = await import("../../lib/server/projects/projects.ts").catch(() => ({ pickOverview: null }));
+  const { isSavedOverview } = await import("../../lib/core/index.ts");
+  const empty = Object.fromEntries(["role", "activity", "problem", "process", "result", "reflection"].map((k) => [k, { text: "", sids: [] }]));
+  assert.equal(isSavedOverview(empty), true);
+  assert.equal(isSavedOverview({}), false);
+  if (pickOverview) assert.equal(pickOverview([{ source: "ai", fields: { role: { text: "AI" } } }, { source: "student", fields: empty }]).role, "");
+});

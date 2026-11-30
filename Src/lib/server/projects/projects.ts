@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { applyTagEdits, groupByCode, hasOverviewText, mergeTags, regardTags, upsertEdit, withRejected, type Cited, type StudentField, type ProjectTags, type Sentence, type Source, type Tag, type TagEdit } from "@/lib/core/index.ts";
+import { applyTagEdits, groupByCode, hasOverviewText, isSavedOverview, mergeTags, regardTags, upsertEdit, withRejected, type Cited, type StudentField, type ProjectTags, type Sentence, type Source, type Tag, type TagEdit } from "@/lib/core/index.ts";
 import type { Db } from "../auth";
 import { joinSentences } from "@/lib/core/sentences.ts";
 import { TEXT_COLUMN_MAX } from "./records";
@@ -230,8 +230,8 @@ export async function getOverview(db: Db, projectId: string): Promise<Overview> 
 
 /** 개요 행들(출처별) 중 학생 행 > AI 행 하나를 골라 글만 꺼낸다 */
 export function pickOverview(rows: { fields: unknown; source: string }[]): Overview {
-  // 태그 편집만 담은 학생 행(개요 글 없음)은 학생 개요로 보지 않는다 (D072)
-  const row = rows.find((r) => r.source === "student" && hasOverviewText(r.fields)) ?? rows.find((r) => r.source === "ai");
+  // 학생이 저장한 개요가 있으면(모두 비웠어도) 그것만. 태그 편집만 담은 학생 행은 개요가 아니다 (D072 · D079)
+  const row = rows.find((r) => r.source === "student" && isSavedOverview(r.fields)) ?? rows.find((r) => r.source === "ai");
   const fields = (row?.fields ?? {}) as Partial<Record<OverviewKey, { text?: string }>>;
   return Object.fromEntries(OVERVIEW_KEYS.map((key) => [key, fields[key]?.text ?? ""])) as Overview;
 }

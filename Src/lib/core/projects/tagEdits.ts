@@ -71,3 +71,13 @@ export function hasOverviewText(fields: unknown): boolean {
   if (!fields || typeof fields !== "object") return false;
   return Object.values(fields as Record<string, { text?: string }>).some((f) => !!f?.text?.trim());
 }
+
+const OVERVIEW_FIELD_KEYS = ["role", "activity", "problem", "process", "result", "reflection"];
+
+/**
+ * 학생 행이 개요를 저장한 적이 있나 (D079). 학생이 6칸을 모두 비우고 저장한 것도 '저장한 개요'다 —
+ * 비운 칸에 AI 글이 되살아나면 안 된다. 태그 편집만 만든 행은 fields 가 {} 라서 여기서 빠진다.
+ */
+export function isSavedOverview(fields: unknown): boolean {
+  return !!fields && typeof fields === "object" && OVERVIEW_FIELD_KEYS.some((k) => k in (fields as object));
+}
