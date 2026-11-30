@@ -45,3 +45,19 @@ test("DOCX 미리보기: javascript: 같은 링크는 지우고 http·mailto 는
   assert.equal(safeLinks("<a HREF=' JavaScript:x'>x</a>"), "<a>x</a>");
   assert.equal(safeLinks('<a href="https://a.kr">x</a><a href="mailto:a@b.c">y</a>'), '<a href="https://a.kr">x</a><a href="mailto:a@b.c">y</a>');
 });
+
+test("링크 페이지: og 제목·소개를 먼저, 없으면 <title>·description. 문자 참조를 푼다 (D071)", async () => {
+  const { parseLinkMeta } = await import("../../lib/core/index.ts");
+  const a = parseLinkMeta(`<html><head><title>그냥 제목</title><meta content="캔바 &amp; 포스터" property="og:title"><meta name='description' content='비건 식당 지도 &#39;시안&#39;'></head>`);
+  assert.deepEqual(a, { title: "캔바 & 포스터", description: "비건 식당 지도 '시안'" });
+  const b = parseLinkMeta("<title>\n  RE:Cord   소개 \n</title>");
+  assert.deepEqual(b, { title: "RE:Cord 소개", description: "" });
+});
+
+test("링크 페이지: 서버가 열면 안 되는 내부 주소를 가린다 (D071)", async () => {
+  const { isPrivateAddress, htmlCharset } = await import("../../lib/core/index.ts");
+  for (const ip of ["127.0.0.1", "10.1.2.3", "192.168.0.10", "172.20.1.1", "169.254.169.254", "::1", "fd00::1", "::ffff:10.0.0.1"]) assert.equal(isPrivateAddress(ip), true, ip);
+  for (const ip of ["8.8.8.8", "142.250.1.1", "2606:4700::1111"]) assert.equal(isPrivateAddress(ip), false, ip);
+  assert.equal(htmlCharset("text/html; charset=EUC-KR", ""), "euc-kr");
+  assert.equal(htmlCharset(null, '<meta charset="ks_c_5601-1987">'), "euc-kr");
+});

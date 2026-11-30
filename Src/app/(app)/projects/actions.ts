@@ -11,6 +11,7 @@ import { afterRecordsChanged } from "@/lib/server/keywords/refresh";
 import * as projects from "@/lib/server/projects";
 import * as records from "@/lib/server/projects/records";
 import * as files from "@/lib/server/projects/files";
+import { fetchLinkMeta } from "@/lib/server/projects/linkMeta";
 import * as overviewAi from "@/lib/server/projects/overview-ai";
 import type { ActionResult } from "@/components/ui/Toast";
 
@@ -88,6 +89,13 @@ export async function generateOverview(projectId: string) {
 export async function addNote(input: { project_id: string; kind: "link" | "memo"; title: string; url: string; text: string }) {
   return run(
     async (db) => {
+      // 링크는 페이지 제목·소개를 읽어 이름과 (설명이 비었으면) 분석 글로 쓴다. 학생이 적은 설명이 우선 (D071)
+      if (input.kind === "link" && input.url) {
+        const meta = await fetchLinkMeta(input.url);
+        if (meta) {
+          input = { ...input, title: meta.title || input.title, text: input.text.trim() || meta.description };
+        }
+      }
       await records.createRecord(db, input);
       return { message: "자료가 추가되었어요 · 기록 확인을 다시 했어요" };
     },

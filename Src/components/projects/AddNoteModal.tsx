@@ -55,11 +55,13 @@ export function AddNoteModal({ projectId, initialKind = "link", onClose }: { pro
             <div className="field">
               <label htmlFor="add-note-url">링크 주소</label>
               <input id="add-note-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" autoFocus inputMode="url" />
+              {/* 링크가 무엇을 위한 칸인지 (D071) */}
+              <p className="hint" style={{ margin: "6px 0 0" }}>캔바·패들렛·구글 문서·유튜브·노션·피그마·배포한 사이트처럼 파일로 못 올리는 결과물이나 자료를 남겨요. 공개된 페이지면 제목을 알아서 가져와요.</p>
             </div>
           )}
           <div className="field">
             <label htmlFor="add-note-text">{kind === "link" ? "설명 (선택)" : "메모 내용"}</label>
-            <textarea id="add-note-text" value={text} onChange={(e) => setText(e.target.value)} autoFocus={kind === "memo"} placeholder={kind === "link" ? "어떤 자료인지 한두 줄 적으면 분석에 함께 써요." : "생각나는 대로 적어도 돼요. 분석에 함께 써요."} />
+            <textarea id="add-note-text" value={text} onChange={(e) => setText(e.target.value)} autoFocus={kind === "memo"} placeholder={kind === "link" ? "비워 두면 페이지 소개 글을 가져와요. 내가 한 일을 한두 줄 적으면 분석에 더 잘 쓰여요." : "생각나는 대로 적어도 돼요. 분석에 함께 써요."} />
           </div>
           <div className="modal-actions">
             <button className="btn" onClick={onClose}>취소</button>
