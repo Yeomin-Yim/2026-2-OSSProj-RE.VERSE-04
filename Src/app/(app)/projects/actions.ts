@@ -103,6 +103,34 @@ export async function addNote(input: { project_id: string; kind: "link" | "memo"
   );
 }
 
+// ───────── 프로젝트 태그 편집 (D072). 저장 뒤 연결선을 다시 계산한다(키워드 AI 는 다시 돌지 않는다) ─────────
+
+/** 태그 빼기. 그 프로젝트의 모든 기록에서 빠지고, 키워드를 다시 정리해도 돌아오지 않는다 */
+export async function removeProjectTag(projectId: string, code: string) {
+  return run(async (db) => {
+    await projects.saveTagEdit(db, projectId, { code, removed: true });
+    return { message: "" };
+  }, { regraph: true });
+}
+
+/** 태그 넣기. code 는 화면이 이름으로 고른 코드(있는 태그면 그 코드, 아니면 자유 키워드) */
+export async function addProjectTag(projectId: string, code: string, label: string) {
+  const name = label.trim().slice(0, 30);
+  if (!name) return { ok: false as const, message: "태그 이름을 적어 주세요" };
+  return run(async (db) => {
+    await projects.saveTagEdit(db, projectId, { code, added: true, label: name });
+    return { message: "" };
+  }, { regraph: true });
+}
+
+/** 빼거나 넣은 것을 없던 일로 (되돌리기 · 뺀 태그 되살리기) */
+export async function undoProjectTag(projectId: string, code: string) {
+  return run(async (db) => {
+    await projects.saveTagEdit(db, projectId, { code, clear: true });
+    return { message: "" };
+  }, { regraph: true });
+}
+
 /** 보완 제안 · 기록 확인에서 짧게 적은 답. 같은 항목의 답이 이미 있으면 그 기록을 고친다. */
 export async function saveAnswer(projectId: string, key: CheckKey, text: string, existingId: string | null) {
   return run(

@@ -20,6 +20,7 @@ import { MOVE_FAILED, NOTE_MIME, type DraggedNote } from "./dragNote";
 import { STATUS_LABEL, ym } from "./format";
 import { orderProjects } from "@/lib/core/projects/order";
 import type { AiOverview, Checks, Guide, Overview, ProjectRow, RecordView, TabKey, TagInfo } from "./types";
+import type { TagEdit } from "@/lib/core/projects/tagEdits";
 
 interface Props {
   projects: ProjectRow[];
@@ -31,6 +32,9 @@ interface Props {
   guides: Guide[];
   projectTags: { code: string; count: number }[];
   tagInfo: TagInfo;
+  /** 학생이 빼고 넣은 프로젝트 태그 (D072) */
+  tagEdits: TagEdit[];
+  tagSuggestions: string[];
   userName: string;
   graphNotes: GraphNote[];
   initialTab?: TabKey;
@@ -218,6 +222,8 @@ export function ProjectsView(props: Props) {
             overview={overview}
             projectTags={props.projectTags}
             tagInfo={props.tagInfo}
+            tagEdits={props.tagEdits}
+            tagSuggestions={props.tagSuggestions}
             onShowOverview={() => setTab("overview")}
             onEditProject={() => setModal("edit")}
             onAddNote={() => openAdd("file")}

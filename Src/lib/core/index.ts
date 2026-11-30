@@ -21,3 +21,5 @@ export * from "./gcam-import/place.ts";
 export * from "./projects/pdfLines.ts";
 export * from "./projects/safeLinks.ts";
 export * from "./projects/linkMeta.ts";
+export * from "./projects/tagEdits.ts";
+export * from "./projects/studentFacts.ts";

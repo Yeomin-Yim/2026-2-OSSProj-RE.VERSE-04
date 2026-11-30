@@ -10,6 +10,8 @@ import { saveAnswer, updateProject } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
 import { Mascot } from "@/components/ui/Mascot";
 import { Typewriter } from "@/components/ui/Typewriter";
+import type { TagEdit } from "@/lib/core/projects/tagEdits";
+import { ProjectTagsEditor, type TagNote } from "./ProjectTagsEditor";
 import { useAction, useToast } from "@/components/ui/Toast";
 import { CHECK_LABEL, CHECK_ORDER, type CheckKey } from "@/lib/core/index.ts";
 import { ymd } from "./format";
@@ -26,6 +28,8 @@ interface Props {
   /** 이 프로젝트의 태그와 문장 수. 칩 아래 '프로젝트 태그'로 보여 준다 (D070) */
   projectTags?: { code: string; count: number }[];
   tagInfo?: TagInfo;
+  tagEdits?: TagEdit[];
+  tagSuggestions?: string[];
   onEditProject: () => void;
   onAddNote: () => void;
   onShowFiles: () => void;
@@ -65,6 +69,8 @@ export function RightPanel(props: Props) {
   const [text, setText] = useState("");
   /** 칩을 눌러 보고 있는 항목 (이미 정리·답한 글이 있을 때) */
   const [viewing, setViewing] = useState<CheckKey | null>(null);
+  /** 태그를 고친 뒤 마스코트가 하는 말 (D072) */
+  const [tagNote, setTagNote] = useState<TagNote | null>(null);
 
   const answerOf = (key: CheckKey) => records.find((r) => r.answer_key === key) ?? null;
   // 기간은 묻기 전에 자료 날짜로 짐작해 본다: 학생은 '맞아'만 누르면 된다 (새 기록 노동을 줄인다)
@@ -108,6 +114,7 @@ export function RightPanel(props: Props) {
 
   function onChip(key: CheckKey) {
     setAnswering(null);
+    setTagNote(null);
     // 기간·증빙도 먼저 보여 준다. 기간이 비었으면 볼 게 없으니 바로 입력 (D063)
     if (key === "period") return project.start_date ? setViewing("period") : (setViewing(null), props.onEditProject());
     if (key === "evidence") { props.onShowFiles(); return setViewing("evidence"); }
@@ -124,6 +131,7 @@ export function RightPanel(props: Props) {
   const evidenceCount = records.filter((r) => r.has_file || !!r.url || r.kind === "photo").length;
   const say = props.switchingTo ? `${props.switchingTo} 기록 펼쳐 보는 중…`
     : answering ? `${CHECK_LABEL[answering]} — 짧게 적어도 괜찮아.`
+    : tagNote ? tagNote.say
     : viewing === "period" ? `기간은 ${md(project.start_date!)}부터 ${project.end_date ? md(project.end_date) + "까지야." : "지금까지 진행 중이야."}`
     : viewing === "evidence" ? (evidenceCount ? `사진·파일·링크 자료 ${evidenceCount}개가 증빙이 돼. 자료 탭에 모아 뒀어.` : "사진·파일·링크 자료가 있으면 증빙이 돼. 하나 올려 줄래?")
     : viewing === "result" && !checks.result ? (view
@@ -183,7 +191,12 @@ export function RightPanel(props: Props) {
         </div>
       </div>
 
-      {viewing && !answering ? (
+      {tagNote && !answering ? (
+        <div className={"mascot-btns" + (typedAll ? "" : " typing")}>
+          {tagNote.undo && <button className="btn sm primary" onClick={() => { const u = tagNote.undo!; setTagNote(null); u(); }}>되돌리기</button>}
+          <button className="btn sm ghost" onClick={() => setTagNote(null)}>닫기</button>
+        </div>
+      ) : viewing && !answering ? (
         <>
           {view && (
             <div className="mascot-view">
@@ -266,22 +279,17 @@ export function RightPanel(props: Props) {
         <p className="ready-period">기간 {ymd(project.start_date)} ~ {project.end_date ? ymd(project.end_date) : "진행 중"}</p>
       )}
 
-      {/* 이 프로젝트 기록에서 잡힌 태그와 문장 수 (D040 에서 뺐다가 D070 에서 되살림). 이름 없는 내부 코드는 숨긴다 (D007) */}
+      {/* 이 프로젝트 기록에서 잡힌 태그. 빼고 넣을 수 있고, 고치면 마스코트가 말한다 (D070 · D072) */}
       {props.projectTags && props.tagInfo && (
-        <div className="proj-tags">
-          <b>프로젝트 태그</b>
-          {props.projectTags.length === 0 ? (
-            <p className="hint">기록을 저장하면 태그가 붙어요.</p>
-          ) : (
-            <div>
-              {[...props.projectTags].filter((t) => props.tagInfo![t.code]?.label).sort((a, b) => b.count - a.count).map((t) => (
-                <span key={t.code} className={"tag-chip " + (props.tagInfo![t.code]?.group ?? "")}>
-                  {props.tagInfo![t.code].label}<small>{t.count}</small>
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        <ProjectTagsEditor
+          projectId={project.id}
+          records={records}
+          projectTags={props.projectTags}
+          tagInfo={props.tagInfo}
+          edits={props.tagEdits ?? []}
+          suggestions={props.tagSuggestions ?? []}
+          onNote={(n) => { setAnswering(null); setViewing(null); setTagNote(n); }}
+        />
       )}
     </div>
   );

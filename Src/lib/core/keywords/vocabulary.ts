@@ -15,6 +15,7 @@ import { axisOf, isAxisCode } from "./axes.ts";
 import { isKeywordCode } from "./resolve.ts";
 import { recordOfSid } from "./candidates.ts";
 import type { KeywordCategory } from "./select.ts";
+import { STUDENT_MATCHED } from "../projects/tagEdits.ts";
 
 export type Matching = "auto" | "keywords" | "rules";
 
@@ -97,12 +98,15 @@ export function profileWeights(weights: Record<string, number>): Record<string, 
 
 /** 한 프로젝트의 기록 태그 중 화면에 보여 줄 것 (키워드·축이 있으면 그것만) */
 export function visibleTags(tags: Tag[], mode: Matching): Tag[] {
-  const meaning = usesMeaning(tags.map((t) => t.code), mode);
-  return tags.filter((t) => (meaning ? isMeaningCode(t.code) : isRuleCode(t.code)));
+  const meaning = usesMeaning(tags.filter((t) => !isStudentAdded(t)).map((t) => t.code), mode);
+  return tags.filter((t) => isStudentAdded(t) || (meaning ? isMeaningCode(t.code) : isRuleCode(t.code)));
 }
+
+/** 학생이 넣은 태그는 방식(규칙·키워드)을 가리지 않고 늘 보이고, 프로젝트 방식을 바꾸지도 않는다 (D072) */
+const isStudentAdded = (t: Tag) => t.matched === STUDENT_MATCHED;
 
 /** 프로젝트 전체 태그를 보고, 기록마다 같은 기준으로 거른다 (한 프로젝트 안에서 키워드·규칙 태그가 섞여 보이지 않게) */
 export function filterProjectRecords<R extends { tags: Tag[] }>(records: R[], mode: Matching): R[] {
-  const meaning = usesMeaning(records.flatMap((r) => r.tags.map((t) => t.code)), mode);
-  return records.map((r) => ({ ...r, tags: r.tags.filter((t) => (meaning ? isMeaningCode(t.code) : isRuleCode(t.code))) }));
+  const meaning = usesMeaning(records.flatMap((r) => r.tags.filter((t) => !isStudentAdded(t)).map((t) => t.code)), mode);
+  return records.map((r) => ({ ...r, tags: r.tags.filter((t) => isStudentAdded(t) || (meaning ? isMeaningCode(t.code) : isRuleCode(t.code))) }));
 }

@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { groupByCode, mergeTags, regardTags, type Cited, type ProjectTags, type Sentence, type Source, type Tag } from "@/lib/core/index.ts";
+import { applyTagEdits, groupByCode, hasOverviewText, mergeTags, regardTags, upsertEdit, withRejected, type Cited, type StudentField, type ProjectTags, type Sentence, type Source, type Tag, type TagEdit } from "@/lib/core/index.ts";
 import type { Db } from "../auth";
 import { joinSentences } from "@/lib/core/sentences.ts";
 import { TEXT_COLUMN_MAX } from "./records";
@@ -138,10 +138,10 @@ export async function listRecords(db: Db, projectId?: string): Promise<RecordVie
     .order("no", { ascending: false });
   if (projectId) query = query.eq("project_id", projectId);
 
-  const { data, error } = await query;
+  const [{ data, error }, edits] = await Promise.all([query, loadTagEdits(db, projectId)]);
   if (error) throw new Error(error.message);
 
-  return data.map((r) => {
+  const rows: RecordView[] = data.map((r) => {
     const latest = r.record_versions.find((v) => v.version === r.current_version);
     const bySource: Partial<Record<Source, Tag[]>> = {};
     for (const e of latest?.experiences ?? []) bySource[e.source as Source] = e.tags as Tag[];
@@ -166,6 +166,40 @@ export async function listRecords(db: Db, projectId?: string): Promise<RecordVie
       tags: mergeTags(bySource),
     };
   });
+
+  // 학생이 프로젝트 태그를 빼고 넣은 것을 여기 한 곳에서 적용한다: 화면·그래프·추천·포트폴리오·개요 AI 가 같은 태그를 본다 (D072)
+  if (!edits.size) return rows;
+  const byProject = new Map<string, RecordView[]>();
+  for (const r of rows) byProject.set(r.project_id, [...(byProject.get(r.project_id) ?? []), r]);
+  const edited = new Map<string, RecordView>();
+  for (const [pid, list] of byProject) for (const r of applyTagEdits(list, edits.get(pid) ?? [])) edited.set(r.id, r);
+  return rows.map((r) => edited.get(r.id) ?? r);
+}
+
+/** 프로젝트별 태그 편집 (학생 행의 tags 칸). projectId 를 주면 그 프로젝트만 */
+export async function loadTagEdits(db: Db, projectId?: string): Promise<Map<string, TagEdit[]>> {
+  let q = db.from("experiences").select("project_id, tags").is("record_version_id", null).eq("source", "student");
+  if (projectId) q = q.eq("project_id", projectId);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return new Map(data.filter((r) => Array.isArray(r.tags) && r.tags.length).map((r) => [r.project_id, r.tags as TagEdit[]]));
+}
+
+/** 태그 편집 하나를 저장한다. 학생 행이 없으면 만든다 (개요 글은 비워 둔 채) */
+export async function saveTagEdit(db: Db, projectId: string, edit: TagEdit | { code: string; clear: true }) {
+  const { data: row, error } = await db
+    .from("experiences")
+    .select("id, tags")
+    .eq("project_id", projectId)
+    .is("record_version_id", null)
+    .eq("source", "student")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const tags = upsertEdit((row?.tags as TagEdit[] | null) ?? [], edit);
+  const result = row
+    ? await db.from("experiences").update({ tags }).eq("id", row.id)
+    : await db.from("experiences").insert({ project_id: projectId, source: "student", tags, fields: {} });
+  if (result.error) throw new Error(result.error.message);
 }
 
 /** 프로젝트 태그 = 그 프로젝트 모든 기록의 최신 버전 태그를 합친 것 */
@@ -196,7 +230,8 @@ export async function getOverview(db: Db, projectId: string): Promise<Overview> 
 
 /** 개요 행들(출처별) 중 학생 행 > AI 행 하나를 골라 글만 꺼낸다 */
 export function pickOverview(rows: { fields: unknown; source: string }[]): Overview {
-  const row = rows.find((r) => r.source === "student") ?? rows.find((r) => r.source === "ai");
+  // 태그 편집만 담은 학생 행(개요 글 없음)은 학생 개요로 보지 않는다 (D072)
+  const row = rows.find((r) => r.source === "student" && hasOverviewText(r.fields)) ?? rows.find((r) => r.source === "ai");
   const fields = (row?.fields ?? {}) as Partial<Record<OverviewKey, { text?: string }>>;
   return Object.fromEntries(OVERVIEW_KEYS.map((key) => [key, fields[key]?.text ?? ""])) as Overview;
 }
@@ -218,8 +253,23 @@ export type AiOverview = Record<OverviewKey, Cited>;
 
 /** 학생이 고친 개요를 저장한다 (source=student). */
 export async function saveOverview(db: Db, projectId: string, overview: Overview) {
-  const fields = Object.fromEntries(OVERVIEW_KEYS.map((key) => [key, { text: overview[key], sids: [] }]));
+  // 학생이 AI 글을 고쳐 저장하면 그 AI 글을 '버린 표현'으로 남겨, 다음 정리에서 되풀이하지 않게 한다 (D073)
+  const [ai, prev] = await Promise.all([getAiOverview(db, projectId), getStudentOverview(db, projectId)]);
+  const fields = withRejected(OVERVIEW_KEYS, overview, ai, prev);
   await writeOverview(db, projectId, "student", fields);
+}
+
+/** 학생이 저장한 개요 행의 항목들 (버린 AI 표현 포함). 개요 글이 없으면 null */
+export async function getStudentOverview(db: Db, projectId: string): Promise<Record<string, StudentField> | null> {
+  const { data, error } = await db
+    .from("experiences")
+    .select("fields")
+    .eq("project_id", projectId)
+    .is("record_version_id", null)
+    .eq("source", "student")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data && hasOverviewText(data.fields) ? (data.fields as Record<string, StudentField>) : null;
 }
 
 /** 프로젝트 개요 행을 출처별로 한 줄씩 저장한다 (있으면 고침) */
