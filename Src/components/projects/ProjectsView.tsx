@@ -34,6 +34,8 @@ interface Props {
   tagInfo: TagInfo;
   /** 학생이 빼고 넣은 프로젝트 태그 (D072) */
   tagEdits: TagEdit[];
+  /** 화면 개요가 학생이 저장한 것인지 AI 초안인지 (D084) */
+  overviewSource: "student" | "ai" | null;
   tagSuggestions: string[];
   userName: string;
   graphNotes: GraphNote[];
@@ -194,7 +196,7 @@ export function ProjectsView(props: Props) {
               )}
             </>
           )}
-          {tab === "overview" && <OverviewTab projectId={project.id} overview={overview} ai={props.aiOverview} records={records} />}
+          {tab === "overview" && <OverviewTab projectId={project.id} overview={overview} ai={props.aiOverview} records={records} source={props.overviewSource} />}
           {tab === "result" && (
             <>
               {overview.result && (

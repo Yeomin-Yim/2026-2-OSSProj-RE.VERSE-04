@@ -59,7 +59,8 @@ test("기록 확인 7항목과 보완 질문(최대 2개)", () => {
     records: [{ kind: "meeting", is_result: false, has_file: false, url: null, answer_key: null,
       sentences: [{ text: "문제의 계기였다." }, { text: "인터뷰와 조사를 했다." }] }],
   });
-  assert.deepEqual(checks, { period: false, role: false, problem: true, process: true, result: false, evidence: false, reflection: false });
+  // 기록 문장의 말(계기·인터뷰·조사)만으로는 채우지 않는다 — 개요와 함께 움직인다 (D083)
+  assert.deepEqual(checks, { period: false, role: false, problem: false, process: false, result: false, evidence: false, reflection: false });
   assert.deepEqual(nextQuestions(checks).map((q) => q.key), ["period", "role"]);
 });
 
@@ -103,8 +104,9 @@ test("문장 → 글 왕복: 줄바꿈과 띄어쓰기를 살린다 (D053)", asy
 
 test("기록 확인: 개요에 글이 있으면 역할·문제·과정·회고가 채워진다 (결과는 결과물 표시만) (D082)", () => {
   const rec = { kind: "memo", is_result: false, has_file: false, url: null, answer_key: null, sentences: [{ text: "TF-IDF 로지스틱 회귀를 고정했다." }] };
-  const base = checkProject({ start_date: null, end_date: null, records: [rec] });
-  assert.equal(base.process, false);
+  const base = checkProject({ start_date: null, end_date: null, records: [{ ...rec, sentences: [{ text: "인터뷰와 조사를 하고 배운 점이 많았다." }] }] });
+  assert.equal(base.process, false, "말 규칙으로는 채우지 않는다 (D083)");
+  assert.equal(base.reflection, false);
   const withOv = checkProject({ start_date: null, end_date: null, records: [rec], overview: { process: "모형을 적합하고 임계값을 골랐다.", role: " " } });
   assert.equal(withOv.process, true);
   assert.equal(withOv.role, false);

@@ -10,7 +10,8 @@ import { isStudentFieldSid } from "@/lib/core/projects/studentFacts";
 const same = (s: string) => s.normalize("NFC").replace(/[\s.,·!?~'"“”‘’()\-]/g, "");
 
 const FIELDS: [keyof Overview, string][] = [
-  ["role", "역할"], ["activity", "활동"], ["problem", "문제"],
+  // '활동'은 역할·과정과 겹쳐 뺐다 (D083). 저장 형식에는 남아 있다
+  ["role", "역할"], ["problem", "문제"],
   ["process", "과정"], ["result", "결과"], ["reflection", "회고"],
 ];
 
@@ -18,8 +19,10 @@ const FIELDS: [keyof Overview, string][] = [
  * 개요 탭: 경험 요소 6항목.
  * AI 로 정리 → 항목마다 근거 문장 확인 → 고쳐서 저장. 저장하면 학생 글(source=student)이 개요가 된다.
  */
-export function OverviewTab({ projectId, overview, ai, records }: {
+export function OverviewTab({ projectId, overview, ai, records, source = null }: {
   projectId: string;
+  /** 화면 개요가 학생이 저장한 것('student')인지 AI 초안('ai')인지 (D084) */
+  source?: "student" | "ai" | null;
   overview: Overview;
   ai: AiOverview | null;
   records: RecordView[];
@@ -74,7 +77,9 @@ export function OverviewTab({ projectId, overview, ai, records }: {
         </div>
       </div>
       <p className="hint" style={{ margin: "-4px 0 12px" }}>
-        AI가 기록 문장을 근거로 정리해요. <b className="ov-carry">내가 고쳐 저장한 글과 프로젝트 태그는 다음 정리에도 이어져요.</b> 기록에 없는 내용은 비워 둬요.
+        {source === "ai"
+          ? <>지금 보이는 글은 <b className="ov-carry">AI 초안</b>이에요. 읽어 보고 고칠 곳을 고친 뒤 [확인하고 저장]을 누르면 내 개요가 되고, 다음 정리에도 이어져요.</>
+          : <>AI가 기록 문장을 근거로 정리해요. <b className="ov-carry">내가 고쳐 저장한 글과 프로젝트 태그는 다음 정리에도 이어져요.</b> 기록에 없는 내용은 비워 둬요.</>}
       </p>
 
       {/* 평소엔 항목 이름 + 글만 — 문서처럼 읽힌다. AI 제안·근거는 작은 표시, 누르면 그 항목 아래에만 펼침 (D078) */}
@@ -83,13 +88,16 @@ export function OverviewTab({ projectId, overview, ai, records }: {
           const sug = ai?.[key];
           // 띄어쓰기·문장부호만 다른 건 같은 글로 본다 (쉼표 하나 차이로 'AI 제안'이 뜨지 않게)
           const differs = !!sug?.text && same(sug.text) !== same(draft[key]);
-          const kept = !!sug?.text && !differs && sug.sids.some(isStudentFieldSid);
+          // 칸마다 한 가지 기준 (D084): 저장한 적 없으면 'AI 초안', 저장했으면 다를 때 'AI 제안' · 같으면 '내 글 유지'
+          const draftFromAi = source !== "student" && !!sug?.text && draft[key] === overview[key] && !differs;
+          const kept = source === "student" && !!sug?.text && !differs;
           const open = openKey === key;
           return (
             <section className={"ov-field" + (editKey === key ? " editing" : "") + (open ? " open" : "")} key={key}>
               <div className="ov-field-head">
                 <span className="ov-label">{label}</span>
                 <span className="ov-meta">
+                  {draftFromAi && <span className="ov-draft" title="AI가 기록을 읽고 쓴 초안이에요. 확인하고 저장하면 내 개요가 돼요.">AI 초안</span>}
                   {kept && <span className="ov-kept" title="AI로 다시 정리해도 내가 쓴 내용이 그대로 유지돼요">✓ 내 글 유지</span>}
                   {/* AI 가 정리했지만 이 항목은 근거가 없어 비운 경우: 고장이 아니라 기록에 없다는 뜻 (D080) */}
                   {ai && !sug?.text && !draft[key] && <span className="ov-kept" title="기록 문장에서 이 항목의 근거를 찾지 못해 AI가 비워 뒀어요. 직접 적거나 자료를 더 올려 주세요.">기록에서 근거를 못 찾았어요</span>}

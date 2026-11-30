@@ -90,3 +90,22 @@ export function enforceStudentCitations<K extends string>(
   }
   return { fields: out, problems };
 }
+
+/**
+ * 학생이 '직접 쓴' 칸만 남긴다 (D084): AI 초안을 그대로 확인·저장한 칸은 학생이 쓴 사실이 아니라 받아들인 초안이다.
+ * 그런 칸까지 '바꾸지 말 것'으로 주면 잘못된 AI 초안(예: 팀원의 역할)이 영영 고쳐지지 않는다.
+ * 비교 대상은 다시 정리하기 직전의 AI 글.
+ */
+export function ownWrittenFields(
+  student: Record<string, StudentField> | null,
+  ai: Record<string, { text?: string }> | null,
+): Record<string, StudentField> | null {
+  if (!student) return null;
+  // 띄어쓰기·문장부호·"나는/저는" 차이는 같은 글로 본다 (AI 초안 문장 앞에 "나는"만 붙인 경우 등)
+  const norm = (t = "") => t.normalize("NFC").replace(/^\s*(나는|저는)\s*/, "").replace(/[\s.,·!?~'"“”‘’()\-]/g, "");
+  const similar = (a: string, b: string) => !!a && !!b && (a === b || ((a.includes(b) || b.includes(a)) && Math.min(a.length, b.length) / Math.max(a.length, b.length) > 0.85));
+  return Object.fromEntries(Object.entries(student).map(([k, f]) => {
+    const accepted = !!f?.text?.trim() && similar(norm(f.text), norm(ai?.[k]?.text));
+    return [k, accepted ? { ...f, text: "" } : f];
+  }));
+}

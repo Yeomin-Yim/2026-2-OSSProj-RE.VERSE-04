@@ -228,6 +228,26 @@ export async function getOverview(db: Db, projectId: string): Promise<Overview> 
   return pickOverview(data);
 }
 
+/** 화면에 보이는 개요가 누구 것인지: 학생이 저장한 개요 · AI 초안 · 없음 (D084) */
+export async function getOverviewSource(db: Db, projectId: string): Promise<"student" | "ai" | null> {
+  const { data, error } = await db.from("experiences").select("fields, source").eq("project_id", projectId).is("record_version_id", null);
+  if (error) throw new Error(error.message);
+  if (data.some((r) => r.source === "student" && isSavedOverview(r.fields))) return "student";
+  return data.some((r) => r.source === "ai") ? "ai" : null;
+}
+
+/** 마스코트 칸에서 답한 글을, 학생이 저장한 개요가 있으면 그 칸에도 넣는다 — 칩과 개요가 어긋나지 않게 (D083) */
+export async function setStudentOverviewField(db: Db, projectId: string, key: OverviewKey, text: string) {
+  const prev = await getStudentOverview(db, projectId);
+  if (!prev) return; // 저장한 개요가 없으면 AI 초안을 몰래 확정하지 않는다
+  // 이미 쓴 글이 있으면 덮어쓰지 않고 뒤에 잇는다 — 학생이 쓴 더 긴 글이 말없이 사라지지 않게
+  const before = prev[key]?.text?.trim() ?? "";
+  const answer = text.trim();
+  const merged = !before ? answer : before.includes(answer) ? before : `${before}\n${answer}`;
+  const fields = { ...prev, [key]: { ...(prev[key] ?? {}), text: merged, sids: [] } };
+  await writeOverview(db, projectId, "student", fields);
+}
+
 /** 개요 행들(출처별) 중 학생 행 > AI 행 하나를 골라 글만 꺼낸다 */
 export function pickOverview(rows: { fields: unknown; source: string }[]): Overview {
   // 학생이 저장한 개요가 있으면(모두 비웠어도) 그것만. 태그 편집만 담은 학생 행은 개요가 아니다 (D072 · D079)

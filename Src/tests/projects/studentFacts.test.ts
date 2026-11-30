@@ -53,3 +53,21 @@ test("학생 개요 저장: 6칸을 비우고 두 번 저장해도 버린 AI 표
   const again = withRejected(["role"], { role: "" }, ai, cleared);
   assert.deepEqual(again.role.rejected, ["MVP 구현을 맡았다."]);
 });
+
+test("AI 초안을 그대로 확인·저장한 칸은 학생이 쓴 사실로 주지 않는다 (D084)", async () => {
+  const { ownWrittenFields, studentFactsText } = await import("../../lib/core/index.ts");
+  const saved = { role: { text: "프론트엔드를 맡았다." }, problem: { text: "기록이 흩어져 있었다." } };
+  const ai = { role: { text: "프론트엔드를 맡았다." }, problem: { text: "다른 AI 문장." } };
+  const own = ownWrittenFields(saved, ai);
+  assert.equal(own!.role.text, "");
+  assert.equal(own!.problem.text, "기록이 흩어져 있었다.");
+  assert.deepEqual([...studentFactsText(own, [], (c) => c).known], ["학생·problem"]);
+});
+
+test("AI 초안 앞에 '나는'만 붙이거나 문장부호만 다르면 받아들인 초안으로 본다 (D084)", async () => {
+  const { ownWrittenFields } = await import("../../lib/core/index.ts");
+  const own = ownWrittenFields({ role: { text: "나는 프론트엔드 개발과 UX/UI 구현을 맡았고, 전체 개발 진행을 조율했다." }, problem: { text: "나는 백엔드를 맡았다." } },
+    { role: { text: "프론트엔드 개발과 UX/UI 구현을 맡았고 전체 개발 진행을 조율했다." }, problem: { text: "프론트엔드를 맡았다." } });
+  assert.equal(own!.role.text, "");
+  assert.equal(own!.problem.text, "나는 백엔드를 맡았다.");
+});

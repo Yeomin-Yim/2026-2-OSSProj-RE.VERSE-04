@@ -6,7 +6,7 @@
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { CHECK_LABEL, type CheckKey } from "@/lib/core/index.ts";
-import { requireUser, type Db } from "@/lib/server/auth";
+import { getProfileName, requireUser, type Db } from "@/lib/server/auth";
 import { afterRecordsChanged } from "@/lib/server/keywords/refresh";
 import * as projects from "@/lib/server/projects";
 import * as records from "@/lib/server/projects/records";
@@ -78,7 +78,8 @@ export async function saveOverview(projectId: string, overview: projects.Overvie
 /** AI 개요 6항목 만들기. 결과는 AI 행에만 저장하고, 학생이 고른 글만 개요로 저장된다 */
 export async function generateOverview(projectId: string) {
   return run(async (db) => {
-    const filled = await overviewAi.generateOverview(db, projectId);
+    // 학생이 팀의 누구인지 알아야 팀 문서의 역할 표에서 남의 역할을 가져오지 않는다 (D084)
+    const filled = await overviewAi.generateOverview(db, projectId, await getProfileName());
     return { message: filled ? `AI가 ${filled}개 항목을 정리했어요 · 근거를 확인하고 골라 주세요` : "기록에서 정리할 내용을 찾지 못했어요" };
   });
 }
@@ -145,6 +146,9 @@ export async function saveAnswer(projectId: string, key: CheckKey, text: string,
           answer_key: key,
           is_result: key === "result",
         });
+      }
+      if (key === "role" || key === "problem" || key === "process" || key === "reflection") {
+        await projects.setStudentOverviewField(db, projectId, key, text);
       }
       return { message: CHECK_LABEL[key] + " 내용을 저장했어요 · 기록 확인을 다시 해요" };
     },

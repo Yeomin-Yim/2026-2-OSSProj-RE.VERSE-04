@@ -4,7 +4,7 @@ import { checkProject, filterProjectRecords, groupByCode, nextQuestions } from "
 import { getDisplayName, requireUser } from "@/lib/server/auth";
 import { loadDictionary } from "@/lib/server/dictionary";
 import { keywordCategories, matching, tagInfoFor } from "@/lib/server/keywords/meta";
-import { getAiOverview, getOverview, listProjects, listRecords, loadTagEdits } from "@/lib/server/projects";
+import { getAiOverview, getOverview, getOverviewSource, listProjects, listRecords, loadTagEdits } from "@/lib/server/projects";
 import { StudentProvider } from "@/components/student/StudentData";
 import { listGraphNotes } from "@/lib/server/student/notes";
 import { listScraps } from "@/lib/server/student/scraps";
@@ -19,7 +19,7 @@ export default async function ProjectPage({ params, searchParams }: {
   const { supabase } = await requireUser();
 
   // 서로 기다릴 필요가 없는 조회는 한꺼번에 보낸다
-  const [projects, allRecords, overview, aiOverview, { dict }, userName, graphNotes, scraps, todos, cats, editsByProject] = await Promise.all([
+  const [projects, allRecords, overview, aiOverview, { dict }, userName, graphNotes, scraps, todos, cats, editsByProject, overviewSource] = await Promise.all([
     listProjects(supabase),
     listRecords(supabase, id),
     getOverview(supabase, id),
@@ -31,6 +31,7 @@ export default async function ProjectPage({ params, searchParams }: {
     listTodos(supabase),
     keywordCategories(supabase),
     loadTagEdits(supabase, id),
+    getOverviewSource(supabase, id),
   ]);
   const tagEdits = editsByProject.get(id) ?? [];
   // 자체 키워드가 만들어진 프로젝트는 키워드만, 아직이면 규칙 태그를 보여 준다
@@ -63,6 +64,7 @@ export default async function ProjectPage({ params, searchParams }: {
       projectTags={projectTags}
       tagInfo={tagInfo}
       tagEdits={tagEdits}
+      overviewSource={overviewSource}
       tagSuggestions={tagSuggestions}
       userName={userName}
       graphNotes={graphNotes}

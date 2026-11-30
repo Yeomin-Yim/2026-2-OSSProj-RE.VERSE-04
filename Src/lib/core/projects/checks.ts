@@ -3,12 +3,8 @@ import type { Sentence } from "../types.ts";
 // 기록 확인 7항목 (발표 p16). 저장하지 않고 필요할 때마다 계산한다.
 export type CheckKey = "period" | "role" | "problem" | "process" | "result" | "evidence" | "reflection";
 
-const KW: Record<"role" | "problem" | "process" | "reflection", RegExp> = {
-  role: /내가|제가|맡|담당|역할/u,
-  problem: /문제|불편|어려|왜|계기/u,
-  process: /인터뷰|조사|관찰|시도|수정|제작/gu, // 서로 다른 표현 2개 이상
-  reflection: /배운|배웠|느낀|다음엔|다음에는|아쉬|개선/u,
-};
+// 역할·문제·과정·회고는 개요와 함께 움직인다 (D083): 기록 문장의 정해진 말(내가·맡·인터뷰·배운 …)로 따로 채우지 않는다.
+// 예전엔 말 규칙이 개요와 따로 칸을 채워 "개요는 비었는데 ✓ 회고" 같은 어긋남이 생겼다.
 
 // 빈 항목에 보여 줄 질문. 문구는 프로토타입과 같다.
 //   action: edit = 기간 입력 / answer = 바로 적기 / upload = 자료 추가
@@ -45,20 +41,18 @@ export interface CheckInput {
 
 /**
  * 7항목이 채워졌는지 계산한다.
- * 역할·문제·과정·회고 = 마스코트 칸 답변 · 개요 글 · 기록 문장의 정해진 말 중 하나 (D082)
+ * 역할·문제·과정·회고 = 개요 그 칸의 글 또는 마스코트 칸에서 직접 적은 답 (D082 · D083)
  * 결과 = 결과물로 표시한 자료 (D069) · 증빙 = 사진·파일·링크 · 기간 = 시작·끝 날짜
  */
 export function checkProject(p: CheckInput): Record<CheckKey, boolean> {
-  const texts = p.records.flatMap((r) => r.sentences.map((s) => s.text));
   const answered = new Set(p.records.map((r) => r.answer_key).filter(Boolean));
   const inOverview = (k: "role" | "problem" | "process" | "reflection") => !!p.overview?.[k]?.trim();
-  const has = (k: "role" | "problem" | "reflection") => answered.has(k) || inOverview(k) || texts.some((t) => KW[k].test(t));
-  const processWords = new Set(texts.flatMap((t) => t.match(KW.process) ?? []));
+  const has = (k: "role" | "problem" | "process" | "reflection") => answered.has(k) || inOverview(k);
   return {
     period: !!(p.start_date && p.end_date),
     role: has("role"),
     problem: has("problem"),
-    process: answered.has("process") || inOverview("process") || processWords.size >= 2,
+    process: has("process"),
     // 결과 탭에 결과물로 표시된 자료가 있어야 채워진 것. 글에 '완성·발표'라는 말만 있는 건 아니다 (D069)
     result: p.records.some((r) => r.is_result),
     evidence: p.records.some((r) => r.has_file || !!r.url || r.kind === "photo"),
