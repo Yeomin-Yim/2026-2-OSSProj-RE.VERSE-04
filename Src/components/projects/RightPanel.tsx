@@ -43,7 +43,7 @@ const SAY: Record<CheckKey, { say: string; cta: string }> = {
   role: { say: "여기서 네가 맡은 건 뭐였어? 한 줄이면 충분해.", cta: "한 줄 적기" },
   problem: { say: "왜 시작했는지 한 줄만 적어 줄래?", cta: "한 줄 적기" },
   process: { say: "어떻게 해 나갔는지 한 줄만 남겨 줘!", cta: "한 줄 적기" },
-  result: { say: "완성한 결과물 있으면 하나 올려 줘. 사진도 좋아.", cta: "자료 올리기" },
+  result: { say: "결과 탭이 아직 비어 있어. 완성한 결과물을 올리거나, 올린 자료 ⋮에서 '결과물로 표시'해 줘.", cta: "자료 올리기" },
   evidence: { say: "그때 사진이나 자료가 있으면 올려 줘. 포트폴리오 증빙이 돼.", cta: "자료 올리기" },
   reflection: { say: "끝나고 배운 점, 한 줄만!", cta: "한 줄 적기" },
 };
@@ -111,7 +111,8 @@ export function RightPanel(props: Props) {
     // 기간·증빙도 먼저 보여 준다. 기간이 비었으면 볼 게 없으니 바로 입력 (D063)
     if (key === "period") return project.start_date ? setViewing("period") : (setViewing(null), props.onEditProject());
     if (key === "evidence") { props.onShowFiles(); return setViewing("evidence"); }
-    if (key === "result") props.onShowResult();
+    // 결과는 결과 탭과 같은 기준(결과물로 표시된 자료). 비었으면 무엇을 하면 되는지 말해 준다 (D069)
+    if (key === "result") { props.onShowResult(); return setViewing("result"); }
     // 이미 정리됐거나 기록에서 확인된 항목은 다시 쓰게 하지 않고 보여 준다. 빈 항목만 바로 적기
     if (summaryOf(key) || checks[key]) return setViewing(key);
     setViewing(null);
@@ -125,6 +126,9 @@ export function RightPanel(props: Props) {
     : answering ? `${CHECK_LABEL[answering]} — 짧게 적어도 괜찮아.`
     : viewing === "period" ? `기간은 ${md(project.start_date!)}부터 ${project.end_date ? md(project.end_date) + "까지야." : "지금까지 진행 중이야."}`
     : viewing === "evidence" ? (evidenceCount ? `사진·파일·링크 자료 ${evidenceCount}개가 증빙이 돼. 자료 탭에 모아 뒀어.` : "사진·파일·링크 자료가 있으면 증빙이 돼. 하나 올려 줄래?")
+    : viewing === "result" && !checks.result ? (view
+      ? "결과는 이렇게 정리돼 있는데, 결과 탭에 올라간 결과물이 아직 없어. 올리거나 자료 ⋮에서 '결과물로 표시'해 줘."
+      : SAY.result.say)
     : viewing ? (view
       ? view.from === "overview" ? `${CHECK_LABEL[viewing]}, 개요에 이렇게 정리돼 있어.` : `${CHECK_LABEL[viewing]}, 네가 이렇게 적어 뒀어.`
       : `기록에 ${CHECK_LABEL[viewing]} 이야기가 있어. 개요에서 AI로 정리하면 한 문장으로 모아 줄게.`)
@@ -191,7 +195,7 @@ export function RightPanel(props: Props) {
             {/* 창을 열거나 탭을 옮겨도 마스코트는 보던 말을 그대로 한다 (닫기를 눌러야 돌아간다) */}
             {viewing === "period" ? (
               <button className="btn sm primary" onClick={props.onEditProject}>수정</button>
-            ) : viewing === "evidence" ? (
+            ) : viewing === "evidence" || (viewing === "result" && !checks.result) ? (
               <button className="btn sm primary" onClick={props.onAddNote}>자료 올리기</button>
             ) : view?.from === "answer" ? (
               <button className="btn sm primary" onClick={() => { setViewing(null); act(viewing); }}>고치기</button>

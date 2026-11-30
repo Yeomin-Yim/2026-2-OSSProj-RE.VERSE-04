@@ -63,6 +63,12 @@ test("기록 확인 7항목과 보완 질문(최대 2개)", () => {
   assert.deepEqual(nextQuestions(checks).map((q) => q.key), ["period", "role"]);
 });
 
+test("기록 확인 '결과': 글에 '완성·발표'라는 말만 있으면 아니고, 결과물로 표시된 자료가 있어야 채워진다 (D069)", () => {
+  const rec = (is_result: boolean) => ({ kind: "memo", is_result, has_file: false, url: null, answer_key: null, sentences: [{ text: "시안을 완성해서 발표했다." }] });
+  assert.equal(checkProject({ start_date: null, end_date: null, records: [rec(false)] }).result, false);
+  assert.equal(checkProject({ start_date: null, end_date: null, records: [rec(false), rec(true)] }).result, true);
+});
+
 test("프로젝트 연결: 드문 태그가 겹칠수록 점수가 높다", () => {
   const P = (id: string, c: string[]) => ({ id, tags: groupByCode(c.map((code) => ({ code, sid: id, matched: "" }))) });
   const rel = computeRelations(

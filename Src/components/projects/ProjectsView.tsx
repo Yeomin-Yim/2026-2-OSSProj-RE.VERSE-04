@@ -138,8 +138,8 @@ export function ProjectsView(props: Props) {
           )}
         </div>
 
-        {/* 가운데: 프로젝트 상세. 넘어가는 중엔 흐리게, 새로 그려지면 그 흐림에서 이어서 밝아진다 (D065) */}
-        <div className={"card panel proj-detail" + (switching ? " switching" : "")} aria-busy={!!switching}>
+        {/* 가운데: 프로젝트 상세. 넘어가는 동안에도 흐리게 하지 않는다 — 틀은 가만히, 내용만 바뀐다 (D036 · D069) */}
+        <div className="card panel proj-detail" aria-busy={!!switching}>
           <div className="detail-head">
             <div>
               <h2>{project.title}</h2>

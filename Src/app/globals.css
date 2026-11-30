@@ -1038,18 +1038,22 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 /* ───── 프로젝트 관리: 이야기 · 마스코트 (D040) ───── */
 /* 마스코트 (D068): 검은 바탕은 가장자리가 번지는 어두운 후광으로. 준비 완료(happy)는 노란 빛이 숨 쉬듯 */
 .mascot{position:relative;display:inline-block;flex:none;isolation:isolate}
+/* 그림(WebGL)이 뜨기 전·다시 그려지는 순간에도 비어 보이지 않게 비슷한 파란 구슬을 깔아 둔다 (D069) */
 .mascot-core{position:absolute;inset:0;border-radius:50%;overflow:hidden;z-index:2;
+  background:radial-gradient(circle at 44% 40%,#7d93ff 0,#2f4cf2 22%,#1D3BEF 36%,#0f1f8f 50%,#14100E 56%);
   -webkit-mask-image:radial-gradient(circle closest-side,#000 70%,rgba(0,0,0,.75) 82%,transparent 100%);
   mask-image:radial-gradient(circle closest-side,#000 70%,rgba(0,0,0,.75) 82%,transparent 100%)}
 .mascot::after{content:"";position:absolute;inset:-14%;border-radius:50%;z-index:1;pointer-events:none;
   background:radial-gradient(circle closest-side,rgba(20,16,14,.42) 45%,rgba(20,16,14,.14) 72%,transparent 100%)}
 .mascot::before{content:"";position:absolute;inset:-34%;border-radius:50%;z-index:0;pointer-events:none;opacity:0;
   background:radial-gradient(circle closest-side,rgba(250,220,103,.95) 38%,rgba(250,220,103,.45) 58%,rgba(29,59,239,.16) 76%,transparent 100%)}
-.mascot.happy::before{opacity:1;animation:halo-in .8s ease-out,halo 2.8s .8s ease-in-out infinite}
+.mascot.happy::before{opacity:1;animation:halo 2.8s ease-in-out infinite}
+/* 이 화면에 있는 동안 준비 완료가 새로 됐을 때만 한 번 퍼진다 (옮겨 들어올 때는 숨쉬기만, D069) */
+.mascot.happy.burst::before{animation:halo-in .8s ease-out,halo 2.8s .8s ease-in-out infinite}
 .mascot.happy::after{background:radial-gradient(circle closest-side,rgba(20,16,14,.5) 48%,rgba(20,16,14,.12) 68%,transparent 86%)}
 @keyframes halo-in{from{opacity:0;transform:scale(.6)}60%{opacity:1;transform:scale(1.12)}to{transform:scale(1)}}
 @keyframes halo{0%,100%{transform:scale(.94);opacity:.85}50%{transform:scale(1.06);opacity:1}}
-@media (prefers-reduced-motion: reduce){.mascot.happy::before{animation:none}}
+@media (prefers-reduced-motion: reduce){.mascot.happy::before,.mascot.happy.burst::before{animation:none}}
 .mascot-panel{padding:18px}
 .mascot-row{display:flex;gap:12px;align-items:flex-start}
 .mascot-bubble{position:relative;flex:1;min-width:0;padding:11px 13px;border-radius:14px;border-top-left-radius:4px;background:var(--lav);color:var(--navy);font-size:13px;font-weight:600;line-height:1.55;word-break:keep-all}
@@ -1190,13 +1194,8 @@ span.nv-pno{color:var(--sub)}
 .mascot-btns.typing{opacity:0;visibility:hidden}
 .type-rest{visibility:hidden}
 
-/* 프로젝트 사이 이동 (D065): 움직임 없이 투명도만. 흐린 값(.45)에서 새 화면이 이어서 밝아진다 */
-.proj-detail{animation:projin .25s ease-out}
-.proj-detail.switching{opacity:.45;pointer-events:none;transition:opacity .18s ease-out}
-.mascot-panel .ready-head,.mascot-panel .ready-bar,.mascot-panel .chips,.mascot-panel .ready-period{animation:projin .25s ease-out}
-.mascot-panel.switching .ready-head,.mascot-panel.switching .ready-bar,.mascot-panel.switching .chips,.mascot-panel.switching .ready-period,.mascot-panel.switching .mascot-btns{opacity:.45;pointer-events:none;transition:opacity .18s ease-out}
-@keyframes projin{from{opacity:.45}}
-@media (prefers-reduced-motion: reduce){.proj-detail,.mascot-panel .ready-head,.mascot-panel .ready-bar,.mascot-panel .chips,.mascot-panel .ready-period{animation:none}}
+/* 프로젝트 사이 이동: 흐림·밝아짐 효과는 뺐다 (D069 — 칸이 통째로 번쩍여 보임). 넘어가는 동안 마스코트 아래 버튼만 못 누르게 */
+.mascot-panel.switching .mascot-btns{pointer-events:none}
 
 /* 자료 끌어서 옮기기 (D066) */
 .note.draggable{cursor:grab}
