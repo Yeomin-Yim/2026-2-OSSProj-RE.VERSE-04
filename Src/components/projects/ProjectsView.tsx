@@ -9,7 +9,6 @@ import { noteDate } from "@/components/explore/NoteDock";
 import type { GraphNote } from "@/lib/server/student/notes";
 import Link, { useLinkStatus } from "next/link";
 import { Icon } from "@/components/ui/Icon";
-import { useToast } from "@/components/ui/Toast";
 import { AddNoteModal, type AddKind } from "./AddNoteModal";
 import { NoteList } from "./NoteList";
 import { OverviewTab } from "./OverviewTab";
@@ -48,7 +47,6 @@ export function ProjectsView(props: Props) {
     </Link>
   );
   const { projects, project, records, overview } = props;
-  const toast = useToast();
   const [tab, setTab] = useState<TabKey>(props.openRecord ? "files" : props.initialTab ?? "files");
   // 연결 그래프에서 이 프로젝트에 연결한 노트 (graph_notes)
   const gnotesOf = (pid: string) => props.graphNotes.filter((n) => n.project_ids.includes(pid));
@@ -176,7 +174,8 @@ export function ProjectsView(props: Props) {
             onEditProject={() => setModal("edit")}
             onAddNote={() => openAdd("file")}
             classLike={!groups.main.some((p) => p.id === project.id)}
-            onShowFiles={() => { setTab("files"); toast("사진·파일·링크 자료가 있으면 증빙으로 확인돼요"); }}
+            onShowFiles={() => setTab("files")}
+            onShowResult={() => setTab("result")}
           />
         </div>
       </div>

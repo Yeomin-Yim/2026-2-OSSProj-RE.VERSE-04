@@ -28,6 +28,8 @@ interface Props {
   onEditProject: () => void;
   onAddNote: () => void;
   onShowFiles: () => void;
+  /** 결과 칩을 누르면 결과 탭도 함께 연다 (D063) */
+  onShowResult: () => void;
   /** 과목 수업·일반 활동 프로젝트: 역할·기간을 묻지 않는다 (D040) */
   classLike?: boolean;
 }
@@ -103,8 +105,10 @@ export function RightPanel(props: Props) {
 
   function onChip(key: CheckKey) {
     setAnswering(null);
-    if (key === "evidence") return props.onShowFiles();
-    if (key === "period") return props.onEditProject();
+    // 기간·증빙도 먼저 보여 준다. 기간이 비었으면 볼 게 없으니 바로 입력 (D063)
+    if (key === "period") return project.start_date ? setViewing("period") : (setViewing(null), props.onEditProject());
+    if (key === "evidence") { props.onShowFiles(); return setViewing("evidence"); }
+    if (key === "result") props.onShowResult();
     // 이미 정리됐거나 기록에서 확인된 항목은 다시 쓰게 하지 않고 보여 준다. 빈 항목만 바로 적기
     if (summaryOf(key) || checks[key]) return setViewing(key);
     setViewing(null);
@@ -112,8 +116,11 @@ export function RightPanel(props: Props) {
   }
 
   const periodGuess = g?.key === "period" && !answering && !viewing && guess;
-  const view = viewing ? summaryOf(viewing) : null;
+  const view = viewing && viewing !== "period" && viewing !== "evidence" ? summaryOf(viewing) : null;
+  const evidenceCount = records.filter((r) => r.has_file || !!r.url || r.kind === "photo").length;
   const say = answering ? `${CHECK_LABEL[answering]} — 짧게 적어도 괜찮아.`
+    : viewing === "period" ? `기간은 ${md(project.start_date!)}부터 ${project.end_date ? md(project.end_date) + "까지야." : "지금까지 진행 중이야."}`
+    : viewing === "evidence" ? (evidenceCount ? `사진·파일·링크 자료 ${evidenceCount}개가 증빙이 돼. 자료 탭에 모아 뒀어.` : "사진·파일·링크 자료가 있으면 증빙이 돼. 하나 올려 줄래?")
     : viewing ? (view
       ? view.from === "overview" ? `${CHECK_LABEL[viewing]}, 개요에 이렇게 정리돼 있어.` : `${CHECK_LABEL[viewing]}, 네가 이렇게 적어 뒀어.`
       : `기록에 ${CHECK_LABEL[viewing]} 이야기가 있어. 개요에서 AI로 정리하면 한 문장으로 모아 줄게.`)
@@ -146,7 +153,11 @@ export function RightPanel(props: Props) {
         <>
           {view && <div className="mascot-view">{view.text}</div>}
           <div className="mascot-btns">
-            {view?.from === "answer" ? (
+            {viewing === "period" ? (
+              <button className="btn sm primary" onClick={() => { setViewing(null); props.onEditProject(); }}>수정</button>
+            ) : viewing === "evidence" ? (
+              <button className="btn sm primary" onClick={() => { setViewing(null); props.onAddNote(); }}>자료 올리기</button>
+            ) : view?.from === "answer" ? (
               <button className="btn sm primary" onClick={() => { setViewing(null); act(viewing); }}>고치기</button>
             ) : (
               <button className="btn sm primary" onClick={() => { setViewing(null); props.onShowOverview(); }}>{view ? "개요에서 고치기" : "개요 탭 가기"}</button>
