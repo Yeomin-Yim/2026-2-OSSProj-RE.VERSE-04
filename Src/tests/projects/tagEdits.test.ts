@@ -54,3 +54,11 @@ test("개요 고르기: 학생이 6칸을 모두 비우고 저장해도 학생 �
   assert.equal(isSavedOverview({}), false);
   if (pickOverview) assert.equal(pickOverview([{ source: "ai", fields: { role: { text: "AI" } } }, { source: "student", fields: empty }]).role, "");
 });
+
+test("AI 개요 뒤 바뀐 자료 수: 새로 생기거나 고친 것 + 지운 것 (D085)", async () => {
+  const { changedSince } = await import("../../lib/core/index.ts");
+  assert.equal(changedSince(["a", "b"], ["a", "b"]), 0);
+  assert.equal(changedSince(["a", "b"], ["a", "b2", "c", null]), 2); // b 고침 · c 새로
+  assert.equal(changedSince(["a", "b"], ["a"]), 1); // b 지움
+  assert.equal(changedSince(null, ["a"]), 0);
+});

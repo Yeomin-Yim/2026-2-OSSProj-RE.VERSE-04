@@ -26,6 +26,8 @@ interface Props {
   /** 개요 탭의 경험 요소 (학생 저장 > AI). 칩을 누르면 이 문장을 먼저 보여 준다 (D062) */
   overview: Overview;
   onShowOverview: () => void;
+  /** AI 개요를 만든 뒤 바뀐 자료 수. 있으면 마스코트가 먼저 다시 정리를 권한다 (D085) */
+  overviewChanged?: number;
   /** 이 프로젝트의 태그와 문장 수. 칩 아래 '프로젝트 태그'로 보여 준다 (D070) */
   projectTags?: { code: string; count: number }[];
   tagInfo?: TagInfo;
@@ -127,7 +129,10 @@ export function RightPanel(props: Props) {
     act(key);
   }
 
-  const periodGuess = g?.key === "period" && !answering && !viewing && guess;
+  // 바뀐 자료가 있으면 빈 항목을 묻기 전에 다시 정리부터 — 다시 정리하면 빈 항목이 채워질 수 있다 (D085)
+  const [staleSeen, setStaleSeen] = useState(false);
+  const stale = !!props.overviewChanged && !staleSeen && !answering && !viewing && !tagNote;
+  const periodGuess = !stale && g?.key === "period" && !answering && !viewing && guess;
   const view = viewing && viewing !== "period" && viewing !== "evidence" ? summaryOf(viewing) : null;
   const evidenceCount = records.filter((r) => r.has_file || !!r.url || r.kind === "photo").length;
   const say = props.switchingTo ? `${props.switchingTo} 기록 펼쳐 보는 중…`
@@ -142,6 +147,7 @@ export function RightPanel(props: Props) {
       ? view.from === "overview" ? `${CHECK_LABEL[viewing]}, 개요에 이렇게 정리돼 있어.` : `${CHECK_LABEL[viewing]}, 네가 이렇게 적어 뒀어.`
       : `기록에 ${CHECK_LABEL[viewing]} 이야기가 있어. 개요에서 AI로 정리하면 한 문장으로 모아 줄게.`)
     : periodGuess ? `자료를 보니 ${md(project.start_date ?? guess.from)}부터 ${md(guess.to)}까지 한 것 같아. 맞아?`
+    : stale ? `새 자료 ${props.overviewChanged}개가 들어왔어. 개요를 AI로 다시 정리하면 반영돼.`
     : g ? SAY[g.key].say : "이 프로젝트는 포트폴리오에 쓸 준비가 됐어!";
 
   // 다른 프로젝트로 넘어가는 동안 위쪽(말풍선) 높이가 줄었다 늘었다 하지 않게, 넘어가기 직전 높이를 붙잡아 둔다 (D067)
@@ -237,6 +243,11 @@ export function RightPanel(props: Props) {
             <button className="btn sm primary" disabled={pending} onClick={() => save(answering)}>{pending ? "저장 중…" : "저장"}</button>
             <button className="btn sm ghost" onClick={() => setAnswering(null)}>나중에</button>
           </div>
+        </div>
+      ) : stale ? (
+        <div className={"mascot-btns" + (typedAll ? "" : " typing")}>
+          <button className="btn sm primary" onClick={() => { setStaleSeen(true); props.onShowOverview(); }}>개요로 가기</button>
+          <button className="btn sm ghost" onClick={() => setStaleSeen(true)}>나중에</button>
         </div>
       ) : periodGuess ? (
         <div className={"mascot-btns" + (typedAll ? "" : " typing")}>

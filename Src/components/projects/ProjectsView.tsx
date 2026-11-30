@@ -36,6 +36,8 @@ interface Props {
   tagEdits: TagEdit[];
   /** 화면 개요가 학생이 저장한 것인지 AI 초안인지 (D084) */
   overviewSource: "student" | "ai" | null;
+  /** AI 개요를 만든 뒤 바뀐 자료 수 (D085) */
+  overviewChanged: number;
   tagSuggestions: string[];
   userName: string;
   graphNotes: GraphNote[];
@@ -196,7 +198,7 @@ export function ProjectsView(props: Props) {
               )}
             </>
           )}
-          {tab === "overview" && <OverviewTab projectId={project.id} overview={overview} ai={props.aiOverview} records={records} source={props.overviewSource} />}
+          {tab === "overview" && <OverviewTab projectId={project.id} overview={overview} ai={props.aiOverview} records={records} source={props.overviewSource} changed={props.overviewChanged} />}
           {tab === "result" && (
             <>
               {overview.result && (
@@ -227,6 +229,7 @@ export function ProjectsView(props: Props) {
             tagEdits={props.tagEdits}
             tagSuggestions={props.tagSuggestions}
             onShowOverview={() => setTab("overview")}
+            overviewChanged={props.overviewChanged}
             onEditProject={() => setModal("edit")}
             onAddNote={() => openAdd("file")}
             classLike={!groups.main.some((p) => p.id === project.id)}

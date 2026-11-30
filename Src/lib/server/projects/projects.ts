@@ -228,6 +228,13 @@ export async function getOverview(db: Db, projectId: string): Promise<Overview> 
   return pickOverview(data);
 }
 
+/** AI 개요를 만들 때 있던 기록 버전 목록 (없으면 null) — 그 뒤로 바뀐 자료 수를 센다 (D085) */
+export async function getAiOverviewRefs(db: Db, projectId: string): Promise<string[] | null> {
+  const { data, error } = await db.from("experiences").select("input_refs").eq("project_id", projectId).is("record_version_id", null).eq("source", "ai").maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data?.input_refs as string[] | null) ?? null;
+}
+
 /** 화면에 보이는 개요가 누구 것인지: 학생이 저장한 개요 · AI 초안 · 없음 (D084) */
 export async function getOverviewSource(db: Db, projectId: string): Promise<"student" | "ai" | null> {
   const { data, error } = await db.from("experiences").select("fields, source").eq("project_id", projectId).is("record_version_id", null);

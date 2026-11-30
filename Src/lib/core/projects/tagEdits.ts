@@ -81,3 +81,15 @@ const OVERVIEW_FIELD_KEYS = ["role", "activity", "problem", "process", "result",
 export function isSavedOverview(fields: unknown): boolean {
   return !!fields && typeof fields === "object" && OVERVIEW_FIELD_KEYS.some((k) => k in (fields as object));
 }
+
+/**
+ * AI 개요를 만든 뒤 바뀐 기록 수 (D085). 버전 ID 만 알아서, 고친 기록은 '새 버전 1 + 사라진 버전 1'로 보인다.
+ * 둘 중 큰 쪽을 세어 고친 기록 하나가 2개로 세지지 않게 한다(추가와 삭제가 겹치면 적게 셀 수 있음).
+ */
+export function changedSince(refs: string[] | null | undefined, current: (string | null)[]): number {
+  if (!refs) return 0;
+  const before = new Set(refs);
+  const now = current.filter((v): v is string => !!v);
+  const nowSet = new Set(now);
+  return Math.max(now.filter((v) => !before.has(v)).length, [...before].filter((v) => !nowSet.has(v)).length);
+}

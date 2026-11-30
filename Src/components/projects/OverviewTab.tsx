@@ -19,8 +19,10 @@ const FIELDS: [keyof Overview, string][] = [
  * 개요 탭: 경험 요소 6항목.
  * AI 로 정리 → 항목마다 근거 문장 확인 → 고쳐서 저장. 저장하면 학생 글(source=student)이 개요가 된다.
  */
-export function OverviewTab({ projectId, overview, ai, records, source = null }: {
+export function OverviewTab({ projectId, overview, ai, records, source = null, changed = 0 }: {
   projectId: string;
+  /** AI 개요를 만든 뒤 바뀐 자료 수 (D085) */
+  changed?: number;
   /** 화면 개요가 학생이 저장한 것('student')인지 AI 초안('ai')인지 (D084) */
   source?: "student" | "ai" | null;
   overview: Overview;
@@ -39,7 +41,7 @@ export function OverviewTab({ projectId, overview, ai, records, source = null }:
   const dirty = FIELDS.some(([key]) => draft[key] !== overview[key]);
   // 학생이 아직 저장하지 않아 AI 글이 그대로 보이는 상태: 고치지 않아도 "확인하고 저장"할 수 있다
   // AI 글이 하나도 없으면 확인할 것도 없다: 빈 6칸을 학생 개요로 저장하지 않게 (D081)
-  const unconfirmed = !!ai && FIELDS.some(([key]) => !!ai[key]?.text) && FIELDS.every(([key]) => overview[key] === (ai[key]?.text ?? ""));
+  const unconfirmed = source !== "student" && !!ai && FIELDS.some(([key]) => !!ai[key]?.text) && FIELDS.every(([key]) => overview[key] === (ai[key]?.text ?? ""));
   const [editKey, setEditKey] = useState<keyof Overview | null>(null);
   const [openKey, setOpenKey] = useState<keyof Overview | null>(null);
   const set = (key: keyof Overview, value: string) => setDraft((d) => ({ ...d, [key]: value }));
@@ -71,12 +73,18 @@ export function OverviewTab({ projectId, overview, ai, records, source = null }:
               </button>
             </span>
           )}
-          <button className="btn sm" disabled={gen.pending} onClick={() => gen.run(() => generateOverview(projectId))}>
-            <Icon name="rewrite" />{gen.pending ? "기록 읽는 중…" : ai ? "AI로 다시 정리" : "AI로 정리하기"}
+          {/* 버튼 3상태 (D085): 처음 → 파란 'AI로 정리하기' / 자료가 바뀜 → 파란 'AI 다시 정리' / 그대로 → 회색 'AI로 다시 정리' */}
+          <button
+            className={"btn sm" + (!ai || changed ? " primary" : "")}
+            disabled={gen.pending}
+            onClick={() => gen.run(() => generateOverview(projectId))}
+          >
+            <Icon name="rewrite" />{gen.pending ? "기록 읽는 중…" : !ai ? "AI로 정리하기" : changed ? "AI 다시 정리" : "AI로 다시 정리"}
           </button>
         </div>
       </div>
       <p className="hint" style={{ margin: "-4px 0 12px" }}>
+        {ai && changed > 0 && <span className="ov-changed">자료 {changed}개가 바뀌었어요 · 다시 정리하면 반영돼요. </span>}
         {source === "ai"
           ? <>지금 보이는 글은 <b className="ov-carry">AI 초안</b>이에요. 읽어 보고 고칠 곳을 고친 뒤 [확인하고 저장]을 누르면 내 개요가 되고, 다음 정리에도 이어져요.</>
           : <>AI가 기록 문장을 근거로 정리해요. <b className="ov-carry">내가 고쳐 저장한 글과 프로젝트 태그는 다음 정리에도 이어져요.</b> 기록에 없는 내용은 비워 둬요.</>}

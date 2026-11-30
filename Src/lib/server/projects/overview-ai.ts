@@ -72,7 +72,8 @@ export async function generateOverview(db: Db, projectId: string, studentName = 
   if (problems.length) console.warn("개요 AI 바로잡음:", problems);
   console.info("개요 AI 사용량:", { ...usage, problems });
 
-  const inputRefs = records.filter((r) => r.version_id && r.sentences.some((s) => known.has(s.sid))).map((r) => r.version_id!);
+  // 정리할 때 있던 모든 기록 버전 — 나중에 '그 뒤로 바뀐 자료'를 세는 기준 (D085)
+  const inputRefs = records.map((r) => r.version_id).filter((v): v is string => !!v);
   await writeOverview(db, projectId, "ai", fields, inputRefs);
   return OVERVIEW_KEYS.filter((k) => fields[k].text).length;
 }
