@@ -1165,3 +1165,7 @@ button.nv-pno:hover{text-decoration:underline}
 span.nv-pno{color:var(--sub)}
 .nv-scroll{max-height:54vh;overflow:auto}
 .nv-reread{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;border:1px dashed var(--line);border-radius:8px;font-size:12px;color:var(--sub)}
+
+/* 마스코트 칸: 칩을 눌러 정리된 문장 보기 (D062) */
+.mascot-view{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#F7F9FD;font-size:12.5px;line-height:1.65;color:var(--ink,#1B2A4A);white-space:pre-wrap;max-height:180px;overflow:auto;word-break:keep-all}
+.mascot-panel .chip.sel{outline:2px solid var(--primary);outline-offset:1px}

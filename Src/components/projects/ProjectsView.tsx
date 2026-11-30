@@ -53,7 +53,8 @@ export function ProjectsView(props: Props) {
   // 연결 그래프에서 이 프로젝트에 연결한 노트 (graph_notes)
   const gnotesOf = (pid: string) => props.graphNotes.filter((n) => n.project_ids.includes(pid));
   const myNotes = [...gnotesOf(project.id)].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
-  const TABS: [TabKey, string][] = [["files", "자료"], ["gnotes", "연결 노트" + (myNotes.length ? " " + myNotes.length : "")], ["overview", "개요"], ["result", "결과"]];
+  // 이 프로젝트의 흐름(자료→개요→결과) 뒤에 다른 프로젝트와의 관계(연결 노트) (D062)
+  const TABS: [TabKey, string][] = [["files", "자료"], ["overview", "개요"], ["result", "결과"], ["gnotes", "연결 노트" + (myNotes.length ? " " + myNotes.length : "")]];
   const [modal, setModal] = useState<"new" | "edit" | "note" | null>(null);
   const [addKind, setAddKind] = useState<AddKind>("file");
   const openAdd = (kind: AddKind) => { setAddKind(kind); setModal("note"); };
@@ -170,6 +171,8 @@ export function ProjectsView(props: Props) {
             records={records}
             checks={props.checks}
             guides={props.guides}
+            overview={overview}
+            onShowOverview={() => setTab("overview")}
             onEditProject={() => setModal("edit")}
             onAddNote={() => openAdd("file")}
             classLike={!groups.main.some((p) => p.id === project.id)}

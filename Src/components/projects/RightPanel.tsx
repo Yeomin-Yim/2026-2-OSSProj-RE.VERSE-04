@@ -12,13 +12,16 @@ import { Mascot } from "@/components/ui/Mascot";
 import { useAction, useToast } from "@/components/ui/Toast";
 import { CHECK_LABEL, CHECK_ORDER, type CheckKey } from "@/lib/core/index.ts";
 import { ymd } from "./format";
-import type { Checks, Guide, ProjectRow, RecordView, TagInfo } from "./types";
+import type { Checks, Guide, Overview, ProjectRow, RecordView, TagInfo } from "./types";
 
 interface Props {
   project: ProjectRow;
   records: RecordView[];
   checks: Checks;
   guides: Guide[];
+  /** 개요 탭의 경험 요소 (학생 저장 > AI). 칩을 누르면 이 문장을 먼저 보여 준다 (D062) */
+  overview: Overview;
+  onShowOverview: () => void;
   /** 예전 호출과 맞추려고 남겨 둔 값 (태그는 이 칸에서 뺐다, D040) */
   projectTags?: { code: string; count: number }[];
   tagInfo?: TagInfo;
@@ -55,6 +58,8 @@ export function RightPanel(props: Props) {
   const [at, setAt] = useState(0); // 지금 말하는 제안 (guides 는 최대 2개)
   const [answering, setAnswering] = useState<CheckKey | null>(null);
   const [text, setText] = useState("");
+  /** 칩을 눌러 보고 있는 항목 (이미 정리·답한 글이 있을 때) */
+  const [viewing, setViewing] = useState<CheckKey | null>(null);
 
   const answerOf = (key: CheckKey) => records.find((r) => r.answer_key === key) ?? null;
   // 기간은 묻기 전에 자료 날짜로 짐작해 본다: 학생은 '맞아'만 누르면 된다 (새 기록 노동을 줄인다)
@@ -88,14 +93,30 @@ export function RightPanel(props: Props) {
     setAnswering(key);
   }
 
+  /** 칩에 보여 줄 글: 개요(학생 저장 > AI) → 내가 직접 적은 답. 없으면 null (D062) */
+  function summaryOf(key: CheckKey): { text: string; from: "overview" | "answer" } | null {
+    const o = key in props.overview ? props.overview[key as keyof Overview].trim() : "";
+    if (o) return { text: o, from: "overview" };
+    const a = answerOf(key)?.raw_text.trim();
+    return a ? { text: a, from: "answer" } : null;
+  }
+
   function onChip(key: CheckKey) {
+    setAnswering(null);
     if (key === "evidence") return props.onShowFiles();
     if (key === "period") return props.onEditProject();
+    // 이미 정리됐거나 기록에서 확인된 항목은 다시 쓰게 하지 않고 보여 준다. 빈 항목만 바로 적기
+    if (summaryOf(key) || checks[key]) return setViewing(key);
+    setViewing(null);
     act(key);
   }
 
-  const periodGuess = g?.key === "period" && !answering && guess;
+  const periodGuess = g?.key === "period" && !answering && !viewing && guess;
+  const view = viewing ? summaryOf(viewing) : null;
   const say = answering ? `${CHECK_LABEL[answering]} — 짧게 적어도 괜찮아.`
+    : viewing ? (view
+      ? view.from === "overview" ? `${CHECK_LABEL[viewing]}, 개요에 이렇게 정리돼 있어.` : `${CHECK_LABEL[viewing]}, 네가 이렇게 적어 뒀어.`
+      : `기록에 ${CHECK_LABEL[viewing]} 이야기가 있어. 개요에서 AI로 정리하면 한 문장으로 모아 줄게.`)
     : periodGuess ? `자료를 보니 ${md(project.start_date ?? guess.from)}부터 ${md(guess.to)}까지 한 것 같아. 맞아?`
     : g ? SAY[g.key].say : "이 프로젝트는 포트폴리오에 쓸 준비가 됐어!";
 
@@ -121,7 +142,19 @@ export function RightPanel(props: Props) {
         <div className="mascot-bubble" role="status" aria-live="polite">{say}</div>
       </div>
 
-      {answering ? (
+      {viewing && !answering ? (
+        <>
+          {view && <div className="mascot-view">{view.text}</div>}
+          <div className="mascot-btns">
+            {view?.from === "answer" ? (
+              <button className="btn sm primary" onClick={() => { setViewing(null); act(viewing); }}>고치기</button>
+            ) : (
+              <button className="btn sm primary" onClick={() => { setViewing(null); props.onShowOverview(); }}>{view ? "개요에서 고치기" : "개요 탭 가기"}</button>
+            )}
+            <button className="btn sm ghost" onClick={() => setViewing(null)}>닫기</button>
+          </div>
+        </>
+      ) : answering ? (
         <div className="mascot-answer">
           <textarea
             autoFocus
@@ -167,8 +200,8 @@ export function RightPanel(props: Props) {
           <button
             key={key}
             type="button"
-            className={"chip" + (checks[key] ? " on" : "")}
-            title={checks[key] ? "기록에서 확인됐어요 · 눌러서 고치기" : "아직 없어요 · 눌러서 채우기"}
+            className={"chip" + (checks[key] ? " on" : "") + (viewing === key || answering === key ? " sel" : "")}
+            title={checks[key] ? "기록에서 확인됐어요 · 눌러서 정리된 문장 보기" : "아직 없어요 · 눌러서 채우기"}
             aria-label={`${CHECK_LABEL[key]} ${checks[key] ? "확인됨" : "비어 있음, 눌러서 채우기"}`}
             onClick={() => onChip(key)}
           >
