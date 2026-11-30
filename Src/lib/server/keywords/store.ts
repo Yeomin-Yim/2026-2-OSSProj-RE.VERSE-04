@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DictKeyword, KeywordCategory, Vec } from "../../core/keywords/index.ts";
 import type { CachedAlias, KeywordStore } from "./pipeline.ts";
+import { EMBED_DIMENSIONS } from "../openai";
 
 const PAGE = 1000;
 const CHUNK = 200;
@@ -18,9 +19,29 @@ export function supabaseKeywordStore(db: SupabaseClient): KeywordStore {
       for (let from = 0; ; from += PAGE) {
         const { data, error } = await db.from("keywords").select("id, canonical, category, embedding, axes").order("id").range(from, from + PAGE - 1);
         if (error) throw new Error("키워드 사전을 읽지 못했어요: " + error.message);
-        for (const r of data) out.push({ id: r.id, canonical: r.canonical, category: r.category as KeywordCategory, vector: r.embedding as Vec, axes: (r.axes as string[] | null) ?? [] });
+        for (const r of data) {
+          if (!Array.isArray(r.embedding) || r.embedding.length !== EMBED_DIMENSIONS)
+            throw new Error("키워드 사전 벡터 차원이 현재 임베딩 설정과 다릅니다. 재임베딩이 필요합니다.");
+          out.push({ id: r.id, canonical: r.canonical, category: r.category as KeywordCategory, vector: r.embedding as Vec, axes: (r.axes as string[] | null) ?? [] });
+        }
         if (data.length < PAGE) return out;
       }
+    },
+
+    async loadAliasDecisions(surfaces) {
+      const out = new Map();
+      const unique = [...new Set(surfaces)];
+      for (let i = 0; i < unique.length; i += CHUNK) {
+        const { data, error } = await db.from("keyword_aliases").select("surface, decision, keyword_id, context_free").in("surface", unique.slice(i, i + CHUNK));
+        if (error) throw new Error("처리 이력을 읽지 못했어요: " + error.message);
+        for (const r of data) out.set(r.surface, r);
+      }
+      return out;
+    },
+
+    // 문맥 판정 캐시 표(keyword_context_decisions)는 마이그레이션 0015 가 있어야 생긴다. 그때까지는 캐시 없이 매번 AI 가 본다 (D057)
+    async loadContextDecisions() {
+      return new Map();
     },
 
     async loadAliases(surfaces) {
@@ -33,6 +54,8 @@ export function supabaseKeywordStore(db: SupabaseClient): KeywordStore {
           .in("surface", unique.slice(i, i + CHUNK));
         if (error) throw new Error("처리 이력을 읽지 못했어요: " + error.message);
         for (const r of data) {
+          if (r.embedding && (!Array.isArray(r.embedding) || r.embedding.length !== EMBED_DIMENSIONS))
+            throw new Error("키워드 별칭 캐시 벡터 차원이 현재 임베딩 설정과 다릅니다. 재임베딩이 필요합니다.");
           out.set(r.surface, { surface: r.surface, decision: r.decision, keyword_id: r.keyword_id, context_free: r.context_free, vector: (r.embedding as Vec | null) ?? null });
         }
       }
@@ -48,13 +71,14 @@ export function supabaseKeywordStore(db: SupabaseClient): KeywordStore {
       }
     },
 
-    async learn(created, aliases, axesFor = []) {
+    async learn(created, aliases, axesFor = [], contexts = []) {
       const { data, error } = await db.rpc("kw_learn", {
         p_keywords: created.map((k) => ({ canonical: k.canonical, category: k.category, embedding: compact(k.vector), origin: k.origin, axes: k.axes })),
         p_aliases: aliases,
         p_axes_for: axesFor,
       });
       if (error) throw new Error("키워드 사전을 갱신하지 못했어요: " + error.message);
+      void contexts; // 문맥 판정 저장은 0015 적용 뒤 (D057)
       return new Map((data as { canonical: string; id: number }[] | null ?? []).map((r) => [r.canonical, r.id]));
     },
   };

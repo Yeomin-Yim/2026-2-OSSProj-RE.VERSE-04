@@ -173,3 +173,21 @@ test("표지 소개 첫 문장: 기록 발췌의 따옴표 찌꺼기를 걷어 �
   const { introSentence } = await import("../../components/portfolio/compose.ts");
   assert.equal(introSentence('문제정의 시간에 "비건 정보가 부족하다","레시피가 어렵다"는 의견을 모았다.'), "문제정의 시간에 비건 정보가 부족하다, 레시피가 어렵다는 의견을 모았다.");
 });
+
+test("회귀: 상세형 목표에 향후 계획을, 의사결정에 '수정했다'를 넣지 않는다 (D058, 제안 B)", () => {
+  const s = src({
+    records: [
+      { id: "r1", title: "a", text: "나는 안내문 문구를 수정했다. 다음 학기에 설문을 진행할 계획이다." },
+      { id: "r2", title: "b", text: "팀은 반납 위치를 정하기로 했다." },
+    ],
+  });
+  const c = fillMissing(undefined, s, "detailed");
+  assert.ok(!/계획이다/.test(c.d_goal ?? ""), "d_goal 에 향후 계획 혼입");
+  assert.ok(!/수정했다/.test(c.d_decision ?? ""), "d_decision 에 수정 문장 혼입");
+  assert.match(c.d_decision ?? "", /정하기로 했다/);
+});
+
+test("회귀: 본인이 수정했다는 문장만으로 d_feedback 을 채우지 않는다 (D058, 제안 B)", () => {
+  const s = src({ records: [{ id: "r1", title: "a", text: "나는 안내문 문구를 수정했다. 안내문을 완성했다." }] });
+  assert.equal(fillMissing(undefined, s, "detailed").d_feedback, "");
+});

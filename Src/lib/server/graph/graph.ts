@@ -1,4 +1,4 @@
-import { computeRelations, forGraph, isSubjectProject, linkRarity, THRESHOLD, type Relation } from "@/lib/core/index.ts";
+import { computeRelations, forGraph, isSubjectProject, linkRarity, sameRecordVersionRefs, THRESHOLD, type Relation } from "@/lib/core/index.ts";
 import type { Db } from "../auth";
 import { loadDictionary } from "../dictionary";
 import { listRecords, toProjectTags } from "../projects";
@@ -26,14 +26,16 @@ export async function recomputeGraph(db: Db) {
 export async function latestRelations(db: Db): Promise<{ relations: Relation[]; threshold: number }> {
   const { data, error } = await db
     .from("analysis_runs")
-    .select("relations, threshold")
+    .select("relations, threshold, input_refs")
     .eq("purpose", "graph")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   if (error) throw new Error(error.message);
   // 기준이 바뀐 뒤 처음 열면 새 기준으로 다시 계산한다 (예전 0.18 계산이 남아 있으면 선이 거의 안 보인다)
-  if (data && Number(data.threshold) !== THRESHOLD) {
+  // 저장된 연결선이 예전 기록 버전으로 계산됐으면(기록 삭제·수정 뒤) 다시 계산한다 (D057)
+  const currentRefs = (await listRecords(db)).map((r) => r.version_id).filter((id): id is string => !!id);
+  if (data && (Number(data.threshold) !== THRESHOLD || !sameRecordVersionRefs((data.input_refs as string[] | null) ?? [], currentRefs))) {
     const relations = await recomputeGraph(db).catch(() => null);
     if (relations) return { relations: withoutSubjectPairs(relations, await subjectIds(db)), threshold: THRESHOLD };
   }

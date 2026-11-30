@@ -11,6 +11,7 @@ export * from "./gcam-import/gcam.ts";
 export * from "./portfolio/templates.ts";
 export * from "./portfolio/draft.ts";
 export * from "./portfolio/refine.ts";
+export * from "./portfolio/structured.ts";
 export * from "./recommend/lenses.ts";
 export * from "./projects/order.ts";
 export * from "./postings/public.ts";

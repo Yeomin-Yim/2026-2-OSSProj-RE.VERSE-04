@@ -9,7 +9,7 @@ import { pickOverview } from "../projects/projects";
  *   content     : 학생이 쓴 프로젝트별 3섹션 {project_id: {problem, role, result}}
  *   profile     : 1쪽 프로필 · 마지막 쪽 자기소개
  *   alt         : 대체서식 {rows, head, oath, checklist}
- *   draft       : AI 초안 원본 {project_id: {problem:{text,sids}, role, result}} (portfolio-ai.ts)
+ *   draft       : AI 초안 원본 {project_id: {simple:{칸:{text,sids}}, detailed:{…}}} (portfolio-ai.ts, D058. 예전 초안은 {problem, role, result})
  */
 export interface AltForm { rows: AltRow[]; head: { track: string; unit: string }; oath: boolean; checklist: boolean[] }
 

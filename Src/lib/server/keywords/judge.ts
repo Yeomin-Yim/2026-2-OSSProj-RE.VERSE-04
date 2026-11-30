@@ -5,10 +5,10 @@ import { callJson } from "../openai.ts";
 import type { AiJudgment } from "../../core/keywords/index.ts";
 import type { JudgeInput, Usage } from "./pipeline.ts";
 
-export const JUDGE_VERSION = "judge-0.3";
+export const JUDGE_VERSION = "judge-0.4";
 
 const COMMON = `너는 RE:Cord의 키워드 정리 도구다. 후보 표현마다 다음 중 하나로 판정한다.
-- existing: 함께 보여 준 "가까운 기존 키워드" 중 하나와 같은 뜻이다. keyword 에 그 기존 키워드 이름을 글자 그대로 적는다.
+- existing: 함께 보여 준 "가까운 기존 키워드" 중 하나와 같은 뜻이다. 관련성이 높기만 한 말은 동일어가 아니다 (인공지능/머신러닝/딥러닝). keyword 에 그 기존 키워드 이름을 글자 그대로 적는다.
 - new: 의미 있는 새 키워드다. keyword 에 대표 이름을 적는다.
 - drop: 키워드로 쓸 수 없다 (뜻이 없는 말, 너무 일반적인 말, 사람 이름·학교 이름 같은 고유 개인정보, 날짜·숫자, 문장 조각).
 
@@ -32,7 +32,9 @@ context_free: 이 표현이 어느 글에 나와도 같은 판정이면 true. �
 const STUDENT = `${COMMON}
 입력은 고등학생 한 명의 프로젝트 기록에서 뽑은 후보다.
 importance: 이 프로젝트에서 핵심이면 high, 여러 번 뒷받침되면 medium, 곁가지면 low.
-학생이 직접 한 일·만든 것·다룬 주제가 아니라 배경 설명이나 남의 일이면 drop.`;
+학생이 직접 한 일·만든 것·다룬 주제가 아니라 배경 설명이나 남의 일이면 drop.
+활동·기술·결과물은 근거 문장에서 학생 본인 또는 팀이 실제 수행했는지 확인한다. 계획, 예정, 시도했으나 실패, 단순 언급만 있다면 수행 완료 키워드로 채택하지 말고 drop 한다. 제목만으로 수행을 확정하지 않는다.
+주제는 수행 완료와 달리 실제 탐구의 중심 문제이면 채택할 수 있다. 근거가 불명확하면 성과를 추정하지 않는다.`;
 
 const PROFILE = `${COMMON}
 입력은 커리어넷의 학과 또는 직업 설명에서 뽑은 후보다. 이 키워드는 학생 프로젝트 기록과 맞춰 보는 기준이 된다.

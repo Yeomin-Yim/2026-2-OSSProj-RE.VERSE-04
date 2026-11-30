@@ -1,12 +1,12 @@
 // 기록이 바뀐 프로젝트만 키워드 파이프라인을 다시 돌리고, 결과를 기록 태그(experiences, source=ai)로 저장한다.
 // 저장 응답을 보낸 뒤(after) 실행된다. 실패해도 기록 저장에는 영향이 없고, 규칙 태그로 계속 동작한다.
 
-import { hash, isSubjectProject, matchingMode, PARAMS, PIPELINE_VERSION, isKeywordCode, type Tag } from "@/lib/core/index.ts";
+import { isSubjectProject, matchingMode, PARAMS, PIPELINE_VERSION, isKeywordCode, keywordFingerprint, needsKeywordRefresh, type Tag } from "@/lib/core/index.ts";
 import { loadDictionary } from "../dictionary";
 import { loadAxisVectors, ruleAxisHints } from "./axes";
 import type { Db } from "../auth";
 import { recomputeGraph } from "../graph";
-import { embedTexts } from "../openai";
+import { EMBED_DIMENSIONS, EMBED_MODEL, MODEL, embedTexts } from "../openai";
 import { listProjects, listRecords, type RecordView } from "../projects";
 import { JUDGE_VERSION, judgeWithOpenAI } from "./judge";
 import { runKeywordPipeline, type Deps } from "./pipeline";
@@ -22,32 +22,47 @@ export async function keywordDeps(db: Db): Promise<Deps> {
     store: supabaseKeywordStore(db),
     embed: embedTexts,
     judge: judgeWithOpenAI,
+    modelId: MODEL,
     axes: async () => loadAxisVectors(dict, embedTexts),
   };
 }
 
-/** 프로젝트 문장의 지문. 파이프라인·프롬프트 버전이 바뀌어도 다시 돈다 */
-export function fingerprint(records: RecordView[]): string {
-  const hashes = records.flatMap((r) => r.sentences.map((s) => s.hash)).sort();
-  return hash([PIPELINE_VERSION, JUDGE_VERSION, ...hashes].join("|"));
+/** 프로젝트 지문: 제목·주제·기록(ID·제목·버전)·문장 + 파이프라인·판정·모델·사전 버전. 하나라도 바뀌면 다시 돈다 (D057) */
+export function fingerprint(project: { title: string; topic: string | null }, records: RecordView[], dictionaryVersion = ""): string {
+  return keywordFingerprint(project, records, [PIPELINE_VERSION, JUDGE_VERSION, MODEL, EMBED_MODEL, String(EMBED_DIMENSIONS), dictionaryVersion]);
 }
+
+/** 실패한 실행은 keyword_runs 에 이 접두어를 붙인 지문으로 남긴다 (상태 칸이 생기기 전의 방식, D057) */
+const FAIL = "fail:";
+/** 같은 지문으로 자동 재시도하는 최대 횟수 */
+const MAX_FAILS = 3;
 
 const keywordsOn = () => !!process.env.OPENAI_API_KEY && matchingMode(process.env.RECORD_MATCHING) !== "rules";
 
 /** 기록이 바뀌었는데 키워드를 아직 다시 정리하지 않은 프로젝트들 */
 async function pendingProjects(db: Db, projects?: Awaited<ReturnType<typeof listProjects>>, records?: RecordView[]) {
-  const [ps, rs, runs] = await Promise.all([
+  const [ps, rs, runs, dictionary] = await Promise.all([
     projects ?? listProjects(db),
     records ?? listRecords(db),
-    db.from("keyword_runs").select("project_id, fingerprint, created_at").order("created_at", { ascending: false }).limit(500),
+    db.from("keyword_runs").select("project_id, fingerprint, created_at").order("created_at", { ascending: false }).limit(1000),
+    loadDictionary(db),
   ]);
   if (runs.error) throw new Error(runs.error.message);
+  // 프로젝트마다: 가장 최근 성공 지문, 그 뒤로 쌓인 실패(지문별 횟수). 예전 성공(A→B→A 의 첫 A)은 보지 않는다
   const lastPrint = new Map<string, string>();
-  for (const r of runs.data) if (r.project_id && !lastPrint.has(r.project_id)) lastPrint.set(r.project_id, r.fingerprint);
+  const failures = new Map<string, number>();
+  for (const r of runs.data) {
+    if (!r.project_id || lastPrint.has(r.project_id)) continue;
+    if (r.fingerprint.startsWith(FAIL)) {
+      const key = `${r.project_id}:${r.fingerprint.slice(FAIL.length)}`;
+      failures.set(key, (failures.get(key) ?? 0) + 1);
+    } else lastPrint.set(r.project_id, r.fingerprint);
+  }
   return ps
     .map((p) => ({ project: p, records: rs.filter((r) => r.project_id === p.id) }))
-    .map((x) => ({ ...x, print: fingerprint(x.records) }))
-    .filter((x) => x.records.length && lastPrint.get(x.project.id) !== x.print)
+    .map((x) => ({ ...x, print: fingerprint(x.project, x.records, dictionary.dict.version) }))
+    // 기록이 하나도 없어도 예전에 정리한 적이 있으면 한 번 더 돌려 남은 키워드를 지운다
+    .filter((x) => needsKeywordRefresh(x.records.length, x.print, lastPrint.get(x.project.id)) && (failures.get(`${x.project.id}:${x.print}`) ?? 0) < MAX_FAILS)
     // 추천에 쓰이는 팀·개인주제 프로젝트를 먼저 정리한다. 과목·일반 활동은 뒤로 (거캠으로 10개 넘게 들어올 때 추천이 늦게 채워지던 문제, 판단기록 D26)
     .sort((a, b) => Number(isSubjectProject(a.project.title)) - Number(isSubjectProject(b.project.title)));
 }
@@ -58,14 +73,41 @@ export async function keywordBacklog(db: Db, projects?: Awaited<ReturnType<typeo
   return (await pendingProjects(db, projects, records).catch(() => [])).length;
 }
 
+/** 가장 최근 실행이 실패로 끝난 프로젝트 수 (그래프 화면 안내용) */
+export async function keywordFailureCount(db: Db): Promise<number> {
+  const { data, error } = await db.from("keyword_runs").select("project_id, fingerprint").order("created_at", { ascending: false }).limit(500);
+  if (error) return 0;
+  const latest = new Map<string, string>();
+  for (const r of data) if (r.project_id && !latest.has(r.project_id)) latest.set(r.project_id, r.fingerprint);
+  return [...latest.values()].filter((f) => f.startsWith(FAIL)).length;
+}
+
 export async function refreshKeywords(db: Db): Promise<{ processed: number; skipped: number }> {
   if (!keywordsOn()) return { processed: 0, skipped: 0 };
   const changed = await pendingProjects(db);
 
   const deps = await keywordDeps(db);
+  let firstError: unknown = null;
   for (const x of changed.slice(0, MAX_PROJECTS_PER_RUN)) {
-    await refreshProject(db, deps, x.project, x.records, x.print);
+    try {
+      await refreshProject(db, deps, x.project, x.records, x.print);
+    } catch (e) {
+      // 결과를 버리고 직전 태그를 그대로 둔다. 같은 지문은 MAX_FAILS 번까지만 다시 시도 (D057)
+      const message = e instanceof Error ? e.message : String(e);
+      const stage = /AI 판정|AI 검증/.test(message) ? "judge" : /임베딩/.test(message) ? "embedding" : "refresh";
+      const { error } = await db.from("keyword_runs").insert({
+        project_id: x.project.id,
+        fingerprint: FAIL + x.print,
+        pipeline_version: `${PIPELINE_VERSION}/${JUDGE_VERSION}`,
+        params: PARAMS,
+        stats: { failed: true, stage },
+        problems: [message.slice(0, 300)],
+      });
+      if (error) console.error("키워드 실패 기록 저장 실패:", error.message);
+      firstError ??= e;
+    }
   }
+  if (firstError) throw firstError;
   return { processed: Math.min(changed.length, MAX_PROJECTS_PER_RUN), skipped: Math.max(0, changed.length - MAX_PROJECTS_PER_RUN) };
 }
 
@@ -78,9 +120,19 @@ async function refreshProject(
 ) {
   const before = new Set(records.flatMap((r) => r.tags).filter((t) => isKeywordCode(t.code)).map((t) => t.code));
   const result = await runKeywordPipeline(
-    { mode: "student", title: project.title, topic: project.topic, sentences: records.flatMap((r) => r.sentences) },
+    { mode: "student", title: project.title, topic: project.topic,
+      recordTitles: records.map((r) => ({ title: r.title, sids: r.sentences.map((s) => s.sid) })),
+      sentences: records.flatMap((r) => r.sentences) },
     deps,
   );
+
+  // 분석하는 동안 학생이 기록을 고쳤으면 이 결과는 낡았다: 쓰지 않고 다음 실행에 맡긴다 (원자 커밋 대신, D057)
+  const now = await listRecords(db, project.id);
+  const snap = (rs: RecordView[]) => rs.map((r) => `${r.id}:${r.version_id}`).sort().join("|");
+  if (snap(now) !== snap(records)) {
+    console.info(`키워드 정리 (${project.title}): 도중에 기록이 바뀌어 저장하지 않음`);
+    return;
+  }
 
   // 기록(현재 버전)마다 그 기록 문장에 붙은 키워드만 저장한다
   const versions = records.filter((r) => r.version_id);
@@ -93,8 +145,10 @@ async function refreshProject(
   }
 
   const versionIds = versions.map((r) => r.version_id!);
-  const del = await db.from("experiences").delete().in("record_version_id", versionIds).eq("source", "ai");
-  if (del.error) throw new Error(del.error.message);
+  if (versionIds.length) {
+    const del = await db.from("experiences").delete().in("record_version_id", versionIds).eq("source", "ai");
+    if (del.error) throw new Error(del.error.message);
+  }
   if (perVersion.size) {
     const ins = await db.from("experiences").insert(
       [...perVersion].map(([record_version_id, tags]) => ({

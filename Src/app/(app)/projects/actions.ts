@@ -43,7 +43,7 @@ export async function updateProject(id: string, input: projects.ProjectInput) {
   return run(async (db) => {
     await projects.updateProject(db, id, input);
     return { message: "프로젝트를 수정했어요" };
-  });
+  }, { regraph: true });
 }
 
 export async function deleteProject(id: string) {

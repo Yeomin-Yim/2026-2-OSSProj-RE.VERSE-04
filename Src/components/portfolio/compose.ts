@@ -15,7 +15,8 @@
 // 발췌는 문장을 고치지 않고 옮기기만 한다. 아무 근거도 없으면 비워 두고 화면이 "추가 확인 필요"를 보여 준다.
 // 이미 값이 있는 항목(빈 문자열 포함 — 학생이 지운 것)은 절대 덮어쓰지 않는다.
 
-import { splitText, type PortfolioSource } from "../../lib/core/index.ts";
+import { DETAILED_KEYS, SIMPLE_KEYS, splitText, type PortfolioSource, type StructuredDraft } from "../../lib/core/index.ts";
+export { SIMPLE_KEYS, DETAILED_KEYS } from "../../lib/core/portfolio/structured.ts";
 
 export type Variant = "simple" | "detailed";
 export type BaseOrigin = "ai" | "overview" | "record" | "info" | "simple" | "edited";
@@ -25,8 +26,6 @@ export type Origin = BaseOrigin | "ai+record" | "overview+record" | "simple+reco
 export const originClass = (o: Origin) => (o.endsWith("+record") ? o.replace("+record", "") + " plus" : o);
 
 // 간단형: 핵심을 빠르게 (프로젝트당 A4 가로 1쪽) · 상세형: 탐구·기여·성장을 입증 (내용 양에 따라 1~4쪽) — D015
-export const SIMPLE_KEYS = ["intro", "problem", "role", "process", "result", "learn"] as const;
-export const DETAILED_KEYS = ["d_problem", "d_goal", "d_role", "d_process", "d_decision", "d_trial", "d_feedback", "d_result", "d_learning", "d_next"] as const;
 export type SecKey = (typeof SIMPLE_KEYS)[number] | (typeof DETAILED_KEYS)[number];
 
 export type ProjectContent = Partial<Record<SecKey, string>> & {
@@ -100,6 +99,11 @@ export const ORIGIN_HINT: Record<Origin, string> = {
 
 /** AI 초안 3섹션의 글 (draftProject 결과에서 text 만) */
 export interface AiTexts { problem?: string; role?: string; result?: string }
+export type StructuredAiTexts = { simple: Record<(typeof SIMPLE_KEYS)[number], string>; detailed: Record<(typeof DETAILED_KEYS)[number], string> };
+export function draftTexts(draft: StructuredDraft): StructuredAiTexts {
+  return { simple: Object.fromEntries(SIMPLE_KEYS.map((k) => [k, draft.simple[k].text])) as StructuredAiTexts["simple"],
+    detailed: Object.fromEntries(DETAILED_KEYS.map((k) => [k, draft.detailed[k].text])) as StructuredAiTexts["detailed"] };
+}
 
 // 기록 문장 발췌에 쓰는 표현 (lib/core/projects/checks.ts KW 와 같은 계열, 항목별로 조금 넓힘)
 const RE = {
@@ -107,13 +111,13 @@ const RE = {
   role: /내가|제가|나는 |저는 |맡았|맡아|맡은|담당|역할|직접/u,
   process: /인터뷰|조사|관찰|설문|시도|제작|분석|실험|진행했|만들었|만들어|정리했/u,
   trial: /어려웠|어려움|실패|막혔|막히|오류|안 됐|안됐|잘 안|문제가 생|문제였|해결했|해결하|바꿨|바꾸었|다시 /u,
-  feedback: /피드백|의견|조언|코멘트|반응|지적|질문을 받|반영|수정했|고쳤/u,
+  feedback: /피드백|의견|조언|코멘트|반응|지적|질문을 받|조언을 반영|의견을 반영|피드백을 반영/u,
   result: /완성|결과|시안|발표|달라졌|변화|만들었|개선됐|줄었|늘었/u,
   learning: /배운|배웠|느낀|느꼈|깨달|성장|알게 되/u,
   next: /다음에|다음엔|다음에는|앞으로|보완|개선하고|아쉬|더 해 보|해보고 싶/u,
-  goal: /목표|목적|하고자|하려고|하기로 했|계획|방향|접근|가설|기대/u,
+  goal: /목표|목적|하고자|하려고|가설|기대했|목표로/u,
   research: /인터뷰|조사|관찰|설문|수집|분석|자료|측정|실험|문헌|통계|데이터|응답/u,
-  decision: /결정|정했|정하고|선택|확정|합의|동의|하기로|채택|기준|순서|단계|우선/u,
+  decision: /결정|(?<![수고])정했|(?<![수고])정하고|선택|확정|합의|채택|하기로 (?:했|하였|정)/u,
 } as const;
 
 const MIN_SENT = 8;
@@ -187,18 +191,19 @@ export function fillMissing(
   current: ProjectContent | undefined,
   source: PortfolioSource,
   variant: Variant,
-  opts: { ai?: AiTexts | null; prior?: AiTexts | null } = {},
+  opts: { ai?: AiTexts | null; structured?: StructuredAiTexts | null; prior?: AiTexts | null } = {},
 ): ProjectContent {
   const cur: ProjectContent = { ...(current ?? {}), _src: { ...(current?._src ?? {}) } };
   const o = source.overview ?? {};
   const ai = opts.ai ?? {};
+  const structured = opts.structured;
   const prior = opts.prior ?? {};
   // 이미 들어 있는 글의 문장은 다시 발췌하지 않는다 (같은 문장이 두 항목에 들어가지 않게)
   const used = new Set<string>();
   for (const k of [...SIMPLE_KEYS, ...DETAILED_KEYS]) for (const s of splitText(cur[k] ?? "")) used.add(norm(s));
   // 여러 표현 묶음을 차례로 찾아 합친다 (예: 결과와 배움 = 결과 2문장 + 배움 2문장)
   // 성찰·향후 방향이 아닌 항목에는 배움·다음 계획 문장을 넣지 않는다 ("문제"라는 단어만으로 회고 문장이 섞이지 않게)
-  const REFLECT = /배운|배웠|배우게|깨달|느낀|느꼈|다음엔|다음에는|앞으로/u;
+  const REFLECT = /배운|배웠|배우게|깨달|느낀|느꼈|다음엔|다음에는|앞으로|다음 학기|다음에 |할 계획|할 예정|계획이다|예정이다/u;
   const isReflect = (re: RegExp) => re === RE.learning || re === RE.next;
   const rec = (...res: RegExp[]): Cand => () => {
     const per = variant === "simple" ? (res.length > 1 ? 1 : 2) : (res.length > 1 ? 3 : 6);
@@ -213,24 +218,24 @@ export function fillMissing(
 
   const plan: Partial<Record<SecKey, Cand[]>> = variant === "simple"
     ? {
-        intro: [txt(source.topic ?? "", "info"), txt(firstSentence(o.activity), "overview"), txt(firstSentence(o.problem), "overview")],
-        problem: [txt(ai.problem, "ai"), txt(o.problem, "overview"), rec(RE.problem)],
-        role: [txt(ai.role, "ai"), txt(roleLine, "overview"), rec(RE.role)],
-        process: [txt(o.process, "overview"), rec(RE.process)],
-        result: [txt(o.result, "overview"), txt(ai.result, "ai"), rec(RE.result)],
-        learn: [txt(o.reflection, "overview"), rec(RE.learning)],
+        intro: [txt(structured?.simple.intro, "ai"), txt(source.topic ?? "", "info"), txt(firstSentence(o.activity), "overview"), txt(firstSentence(o.problem), "overview")],
+        problem: [txt(structured?.simple.problem, "ai"), txt(ai.problem, "ai"), txt(o.problem, "overview"), rec(RE.problem)],
+        role: [txt(structured?.simple.role, "ai"), txt(ai.role, "ai"), txt(roleLine, "overview"), rec(RE.role)],
+        process: [txt(structured?.simple.process, "ai"), txt(o.process, "overview"), rec(RE.process)],
+        result: [txt(structured?.simple.result, "ai"), txt(o.result, "overview"), txt(ai.result, "ai"), rec(RE.result)],
+        learn: [txt(structured?.simple.learn, "ai"), txt(o.reflection, "overview"), rec(RE.learning)],
       }
     : {
-        d_problem: [txt(ai.problem, "ai"), txt(prior.problem, "simple"), txt(o.problem, "overview"), rec(RE.problem)],
-        d_goal: [txt(approach, "overview"), rec(RE.goal)],
-        d_role: [txt(roleLine, "overview"), txt(ai.role, "ai"), txt(prior.role, "simple"), rec(RE.role)],
-        d_process: [txt(o.process, "overview"), rec(RE.research)],
-        d_decision: [rec(RE.decision)],
-        d_trial: [rec(RE.trial)],
-        d_feedback: [rec(RE.feedback)],
-        d_result: [txt(o.result, "overview"), txt(ai.result, "ai"), txt(prior.result, "simple"), rec(RE.result)],
-        d_learning: [txt(o.reflection, "overview"), rec(RE.learning)],
-        d_next: [rec(RE.next)],
+        d_problem: [txt(structured?.detailed.d_problem, "ai"), txt(ai.problem, "ai"), txt(prior.problem, "simple"), txt(o.problem, "overview"), rec(RE.problem)],
+        d_goal: [txt(structured?.detailed.d_goal, "ai"), txt(approach, "overview"), rec(RE.goal)],
+        d_role: [txt(structured?.detailed.d_role, "ai"), txt(roleLine, "overview"), txt(ai.role, "ai"), txt(prior.role, "simple"), rec(RE.role)],
+        d_process: [txt(structured?.detailed.d_process, "ai"), txt(o.process, "overview"), rec(RE.research)],
+        d_decision: [txt(structured?.detailed.d_decision, "ai"), rec(RE.decision)],
+        d_trial: [txt(structured?.detailed.d_trial, "ai"), rec(RE.trial)],
+        d_feedback: [txt(structured?.detailed.d_feedback, "ai"), rec(RE.feedback)],
+        d_result: [txt(structured?.detailed.d_result, "ai"), txt(o.result, "overview"), txt(ai.result, "ai"), txt(prior.result, "simple"), rec(RE.result)],
+        d_learning: [txt(structured?.detailed.d_learning, "ai"), txt(o.reflection, "overview"), rec(RE.learning)],
+        d_next: [txt(structured?.detailed.d_next, "ai"), rec(RE.next)],
       };
 
   // 주 출처 뒤에 덧붙일 기록 원문 표현 (항목별)
@@ -245,7 +250,9 @@ export function fillMissing(
     for (const c of plan[k] ?? []) { hit = c(); if (hit) break; }
     if (hit) for (const s of splitText(hit[0])) used.add(norm(s));
     // AI 초안·개요가 짧게 요약한 항목은 같은 항목의 기록 원문 문장으로 보강한다 (원문 그대로, D011)
-    if (hit && (hit[1] === "ai" || hit[1] === "overview" || hit[1] === "simple")) {
+    const direct = variant === "simple" ? structured?.simple[k as keyof StructuredAiTexts["simple"]]
+      : structured?.detailed[k as keyof StructuredAiTexts["detailed"]];
+    if (hit && !direct && (hit[1] === "ai" || hit[1] === "overview" || hit[1] === "simple")) {
       // 간단형은 압축(주 출처 + 1문장), 상세형은 실제 과정이 드러나게 (AI 초안 + 3 / 개요 한 줄 + 5)
       const max = variant === "simple" ? (hit[1] === "ai" ? 0 : 1) : (hit[1] === "ai" ? 3 : 5);
       const extra = SUPP[k].flatMap((re) => pickSentences(source.records, re, used, max, isReflect(re) ? undefined : REFLECT)).slice(0, max);
@@ -266,7 +273,7 @@ export function refill(
   current: ProjectContent | undefined,
   source: PortfolioSource,
   variant: Variant,
-  opts: { ai?: AiTexts | null; prior?: AiTexts | null; keys?: SecKey[]; force?: boolean } = {},
+  opts: { ai?: AiTexts | null; structured?: StructuredAiTexts | null; prior?: AiTexts | null; keys?: SecKey[]; force?: boolean } = {},
 ): ProjectContent {
   const cur: ProjectContent = { ...(current ?? {}), _src: { ...(current?._src ?? {}) } };
   for (const k of opts.keys ?? keysFor(variant)) {

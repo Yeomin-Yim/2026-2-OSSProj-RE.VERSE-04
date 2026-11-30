@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/ui/AutoRefresh";
 import { after } from "next/server";
-import { afterRecordsChanged, keywordBacklog } from "@/lib/server/keywords/refresh";
+import { afterRecordsChanged, keywordBacklog, keywordFailureCount } from "@/lib/server/keywords/refresh";
 import { buildDemoExplore } from "@/components/explore/demo";
 import { ExploreGraph, type ExplorePlace } from "@/components/explore/ExploreGraph";
 import styles from "@/components/explore/explore.module.css";
@@ -87,6 +87,7 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
   ]);
   // 기록을 저장할 때 한 번에 4개 프로젝트씩만 정리하므로, 거캠 가져오기처럼 한꺼번에 들어온 경우 여기서 이어서 정리한다
   const backlog = demo ? 0 : await keywordBacklog(supabase, projects, records);
+  const keywordFailures = demo ? 0 : await keywordFailureCount(supabase);
   if (backlog) after(() => afterRecordsChanged(supabase, userId));
   // 축 → 그 축을 붙게 한 내 키워드 이름 (추천 근거 표시용)
   const axisSources = new Map<string, string[]>();
@@ -139,6 +140,11 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
           <span className="spinner" aria-hidden="true" />
           <span>기록 정리 중 · 프로젝트 {backlog}개 남음. 끝나면 추천이 저절로 채워져요.</span>
           <AutoRefresh />
+        </div>
+      )}
+      {keywordFailures > 0 && (
+        <div className="notice" role="status">
+          <span>프로젝트 {keywordFailures}개의 최근 키워드 정리가 완료되지 않았어요. 이전에 완료된 결과를 보여드리고 있습니다.</span>
         </div>
       )}
       {!backlog && simPending && (

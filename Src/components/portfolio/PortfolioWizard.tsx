@@ -21,15 +21,15 @@ import { Notice } from "@/components/ui/Notice";
 import { Segmented } from "@/components/ui/Segmented";
 import { useToast } from "@/components/ui/Toast";
 import {
-  CHECK_LABEL, CHECK_ORDER, TEMPLATES, altRow, emptyAltRow, emptyProfile, period, promptsFor, templateList, topTags,
+  CHECK_LABEL, CHECK_ORDER, STRUCTURED_DRAFT_PROMPT, TEMPLATES, altRow, emptyAltRow, emptyProfile, period, promptsFor, templateList, topTags,
   type AltRow, type CheckKey, type PortfolioSource, type ProfileDraft, type ProjectDraft, type TemplateId,
 } from "@/lib/core/index.ts";
 import type { ProjectRow } from "@/lib/server/projects";
 import type { Portfolio } from "@/lib/server/student/portfolio";
 import {
-  altContent, edit, editedCount, fillMissing, originClass, photoFiles, profileFromRecords, refill, sectionsFor, totalLength, withEvidenceDefaults,
+  altContent, draftTexts, edit, editedCount, fillMissing, originClass, photoFiles, profileFromRecords, refill, sectionsFor, totalLength, withEvidenceDefaults,
   EVIDENCE_NO, META, ORIGIN_HINT, ORIGIN_LABEL,
-  type AiTexts, type ContentMap, type FileInfo, type ProjectContent, type SecKey, type SectionDef, type Variant,
+  type AiTexts, type ContentMap, type FileInfo, type ProjectContent, type SecKey, type SectionDef, type StructuredAiTexts, type Variant,
 } from "./compose";
 import { CoverImage } from "./CoverImage";
 import { AltSheet, type AltRowX } from "./Sheets";
@@ -237,16 +237,16 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
   }
 
   // ───── AI 초안 (기존 draftProject). 실패하면 이유(문자열)를 돌려준다
-  async function aiDraft(pid: string): Promise<AiTexts | string> {
+  async function aiDraft(pid: string): Promise<StructuredAiTexts | string> {
     if (!idRef.current) return "포트폴리오가 아직 저장되지 않았어요";
     const r = await draftProject(idRef.current, pid);
     if (!r.ok) return r.message;
-    return { problem: r.data.problem.text, role: r.data.role.text, result: r.data.result.text };
+    return draftTexts(r.data); // 간단형 6 + 상세형 10 칸 (D058)
   }
 
   /** 처음 담는 프로젝트의 초안: 간단형·상세형 둘 다 채운다 (형식을 바꿔도 AI 를 다시 부르지 않게) */
-  const firstDraft = (pid: string, ai: AiTexts | null, base?: ProjectContent) =>
-    withEvidenceDefaults(refill(refill(base, sources[pid], "simple", { ai }), sources[pid], "detailed", { ai }), filesOf[pid] ?? []);
+  const firstDraft = (pid: string, structured: StructuredAiTexts | null, base?: ProjectContent) =>
+    withEvidenceDefaults(refill(refill(base, sources[pid], "simple", { structured }), sources[pid], "detailed", { structured }), filesOf[pid] ?? []);
 
   // ───── 2단계
   function toggle(pid: string) {
@@ -413,7 +413,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
   }
   /** AI 초안 다시 만들기 (학생이 누를 때만). 직접 고친 항목은 그대로 둔다 */
   async function redraft(pid: string) {
-    const c = content[pid], n = editedCount(c, variant);
+    const c = content[pid], n = editedCount(c, "simple") + editedCount(c, "detailed");
     const msg = n
       ? `직접 고친 ${n}개 항목은 그대로 두고, 나머지 항목만 새 초안으로 바꿀까요?`
       : "지금 초안을 새 초안으로 바꿀까요? (AI 초안 → 개요 → 기록 발췌 순서로 다시 채워요)";
@@ -421,9 +421,11 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     setDrafting(true);
     const r = await aiDraft(pid);
     setDrafting(false);
-    const ai = typeof r === "string" ? null : r;
-    putContent({ ...content, [pid]: refill(c, sources[pid], variant, { ai, prior: variant === "detailed" ? priorOf(c) : null }) });
-    toast(ai ? "새 초안으로 바꿨어요 · 기록과 다른 곳이 없는지 확인해 주세요" : `AI 초안을 받지 못해 개요·기록 문장으로 다시 채웠어요 (${r})`);
+    // 실패하면 지금 글을 그대로 둔다. 성공하면 두 형식을 함께 다시 채우되 직접 고친 칸은 지킨다 (D058)
+    if (typeof r === "string") { toast(`AI 초안을 받지 못했어요. 지금 글은 그대로 두었어요 (${r})`); return; }
+    const simple = refill(c, sources[pid], "simple", { structured: r });
+    putContent({ ...content, [pid]: refill(simple, sources[pid], "detailed", { structured: r, prior: priorOf(c) }) });
+    toast("새 초안으로 바꿨어요 · 기록과 다른 곳이 없는지 확인해 주세요");
   }
   /** 항목 하나를 기록(개요·원문 발췌)으로 다시 채우기 */
   function refillSec(pid: string, sec: SectionDef) {
@@ -444,8 +446,8 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     if (typeof window === "undefined" || !new URLSearchParams(window.location.search).has("dev")) return null;
     return (
       <details className="prompt-box">
-        <summary>{live ? "프롬프트 보기 · AI 초안(문제·역할·결과)에 쓰는 지시문" : "프롬프트 보기 · AI 를 연결하면 보낼 지시문 (지금은 AI 미연결)"}</summary>
-        {keys.flatMap(([t, ps]) => Object.values(promptsFor(t, ps)).map((txt, i) => <pre key={t + i}>{txt}</pre>))}
+        <summary>{live ? "프롬프트 보기 · AI 초안에 쓰는 지시문" : "프롬프트 보기 · AI 를 연결하면 보낼 지시문 (지금은 AI 미연결)"}</summary>
+        {live ? <pre>{STRUCTURED_DRAFT_PROMPT}</pre> : keys.flatMap(([t, ps]) => Object.values(promptsFor(t, ps)).map((txt, i) => <pre key={t + i}>{txt}</pre>))}
       </details>
     );
   }
