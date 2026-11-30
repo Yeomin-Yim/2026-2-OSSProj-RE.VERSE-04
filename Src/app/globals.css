@@ -1407,3 +1407,28 @@ html{scrollbar-gutter:stable}
   .fold-btn{min-height:36px}
   .todo-more button,.pt-more{min-height:32px}
 }
+
+/* ───────── 연결 그래프 탭 (D091) ─────────
+   토스식 분할 버튼: 하얀 알약이 미끄러져 옮겨 가고, 화면은 그 자리에서 살짝 떠오르듯 바뀐다(다시 받지 않음). */
+.gtabs{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;margin:0 0 14px;padding:3px;border-radius:12px;background:#EEF1F7}
+.gtabs-pill{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:9px;background:#fff;box-shadow:0 1px 2px rgba(27,42,74,.08),0 2px 8px rgba(27,42,74,.06);transition:transform .32s cubic-bezier(.2,.9,.25,1)}
+.gtabs button{position:relative;z-index:1;min-width:104px;height:34px;padding:0 16px;border:0;border-radius:9px;background:none;color:var(--sub);font:inherit;font-size:13px;font-weight:700;cursor:pointer;transition:color .2s}
+.gtabs button.on{color:var(--navy)}
+.gtabs button:not(.on):hover{color:var(--text)}
+.gtabs button:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.gpanel.on{animation:gpanel-in .26s cubic-bezier(.2,.8,.2,1)}
+@keyframes gpanel-in{from{opacity:0;transform:translateY(6px)}}
+.gtabs-sub{animation:fadein .2s ease}
+@media (prefers-reduced-motion: reduce){.gtabs-pill{transition:none}.gpanel.on,.gtabs-sub{animation:none}}
+
+/* ───────── 프로젝트 연결: 옵시디언 그래프 (D090) ───────── */
+.lm .graph-shell.og-shell{background:radial-gradient(120% 90% at 50% 42%,#26262b 0%,#1e1e22 55%,#19191c 100%);border-radius:inherit;overflow:hidden}
+.og-stage{position:absolute;inset:0}
+.og-stage canvas{display:block;user-select:none;-webkit-user-select:none}
+.og-stage canvas:active{cursor:grabbing!important}
+.og-legend{position:absolute;left:16px;bottom:14px;z-index:5;font-size:11px;letter-spacing:.01em;color:rgba(220,221,222,.42);pointer-events:none}
+.lm .og-shell .zoom{background:rgba(38,38,44,.82);border-color:rgba(255,255,255,.08);box-shadow:0 4px 16px rgba(0,0,0,.25);backdrop-filter:blur(8px)}
+.lm .og-shell .zoom button{color:#cfd0d4}
+.lm .og-shell .zoom button+button{border-top-color:rgba(255,255,255,.07)}
+.lm .og-shell .zoom button:hover{background:rgba(255,255,255,.07);color:#fff}
+@media (max-width: 720px){.og-legend{display:none}}

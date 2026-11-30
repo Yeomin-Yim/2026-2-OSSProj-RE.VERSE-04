@@ -4,14 +4,14 @@
 //   왼쪽: 프로젝트 = 점, 서버가 계산한 연결 = 선 (굵기 = 유사도)
 //   오른쪽: 선택한 프로젝트 / 연결의 정보
 // 점수·공통 태그·기준값은 서버(analysis_runs)가 계산한 값을 그대로 쓴다. 화면에서 만들지 않는다.
-// 그림은 SVG 로 그린다. 외부 그래프 라이브러리를 쓰지 않아 인스턴스·이벤트 정리 문제가 없다.
+// 그림은 옵시디언 그래프 뷰처럼 캔버스 + 물리 시뮬레이션으로 (ObsidianGraph, D090). 외부 그래프 라이브러리는 쓰지 않는다.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
 import { STATUS_LABEL, ym } from "@/components/projects/format";
 import type { TagInfo } from "@/components/projects/types";
-import { layoutGraph } from "./layout";
+import { ObsidianGraph, type OGHandle, type OGLink, type OGNode } from "./ObsidianGraph";
 import styles from "./GraphView.module.css";
 
 export interface GraphProject {
@@ -39,39 +39,15 @@ interface Props {
 }
 
 type Selection = { type: "node"; id: string } | { type: "edge"; key: string } | null;
-type View = { k: number; x: number; y: number };
 
 const edgeKey = (r: { a: string; b: string }) => r.a + "|" + r.b;
-const nodeRadius = (count: number) => 15 + Math.min(13, Math.sqrt(count) * 3.2);
 const short = (s: string, n = 11) => (s.length > n ? s.slice(0, n) + "…" : s);
 const fmt = (score: number) => score.toFixed(2);
-/** 화면 크기가 조금 바뀔 때마다 다시 배치하지 않도록 40px 단위로 맞춘다 */
-const snap = (v: number) => Math.max(240, Math.round(v / 40) * 40);
-const MIN_K = 0.5;
-const MAX_K = 2.5;
 
 export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
-  const stage = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 800, h: 600 });
-  const [view, setView] = useState<View>({ k: 1, x: 0, y: 0 });
+  const graph = useRef<OGHandle>(null);
   const [sel, setSel] = useState<Selection>(null);
   const [showWeak, setShowWeak] = useState(false);
-  const drag = useRef<{ id: number; sx: number; sy: number; vx: number; vy: number; moved: boolean } | null>(null);
-
-  // 그림 영역 크기 (ResizeObserver 는 한 번만 만들고 언마운트 때 정리)
-  useEffect(() => {
-    const el = stage.current;
-    if (!el) return;
-    const measure = () => {
-      const w = snap(el.clientWidth);
-      const h = snap(el.clientHeight);
-      setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   // ───── 데이터 정리: 지금 있는 프로젝트 사이의 연결만 쓴다 (삭제된 프로젝트의 옛 계산 결과 제외)
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -101,13 +77,10 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
   const isolated = projects.filter((p) => !strongDegree.get(p.id));
 
   // ───── 배치: 기준을 넘는 연결로만 계산해서, '약한 연결 보기'를 켜도 점이 움직이지 않는다
-  const pos = useMemo(
-    () => layoutGraph(projects.map((p) => ({ id: p.id, r: nodeRadius(p.record_count) })), strong, size.w, size.h),
-    [projects, strong, size.w, size.h],
-  );
+  // 캔버스에 넘길 점·선. 바뀔 때만 새로 만든다 (점 위치는 캔버스가 기억)
+  const ogNodes = useMemo<OGNode[]>(() => projects.map((p) => ({ id: p.id, label: p.title, weight: p.record_count, done: p.status === "done" })), [projects]);
+  const ogLinks = useMemo<OGLink[]>(() => visible.map((r) => ({ key: edgeKey(r), a: r.a, b: r.b, score: r.score, weak: r.score < threshold })), [visible, threshold]);
 
-  // 데이터나 크기가 바뀌면 확대·이동을 처음으로, 사라진 선택은 지운다
-  useEffect(() => setView({ k: 1, x: 0, y: 0 }), [pos]);
   useEffect(() => {
     setSel((s) => {
       if (s?.type === "node" && !byId.has(s.id)) return null;
@@ -129,41 +102,6 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
   const selNode = sel?.type === "node" ? byId.get(sel.id) : undefined;
   const selEdge = sel?.type === "edge" ? edgeByKey.get(sel.key) : undefined;
   // 선택한 프로젝트와 이어진 것만 진하게
-  const focusIds = useMemo(() => {
-    if (selNode) return new Set([selNode.id, ...(neighbors.get(selNode.id) ?? []).flatMap((r) => [r.a, r.b])]);
-    if (selEdge) return new Set([selEdge.a, selEdge.b]);
-    return null;
-  }, [selNode, selEdge, neighbors]);
-
-  // ───── 확대·이동
-  function zoomBy(factor: number) {
-    setView((v) => {
-      const k = Math.min(MAX_K, Math.max(MIN_K, v.k * factor));
-      const cx = size.w / 2, cy = size.h / 2;
-      return { k, x: cx - ((cx - v.x) * k) / v.k, y: cy - ((cy - v.y) * k) / v.k };
-    });
-  }
-
-  function onPointerDown(e: React.PointerEvent<SVGSVGElement>) {
-    if (e.button !== 0 || (e.target as Element).closest("[data-hit]")) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
-  }
-  function onPointerMove(e: React.PointerEvent<SVGSVGElement>) {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    const scale = size.w / e.currentTarget.getBoundingClientRect().width || 1;
-    const dx = (e.clientX - d.sx) * scale, dy = (e.clientY - d.sy) * scale;
-    if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
-    if (d.moved) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
-  }
-  function onPointerUp(e: React.PointerEvent<SVGSVGElement>) {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    drag.current = null;
-    if (!d.moved) setSel(null); // 빈 곳을 누르면 선택 해제
-  }
-
   const selectNode = (id: string) => setSel({ type: "node", id });
   const selectEdge = (r: GraphRelation) => setSel({ type: "edge", key: edgeKey(r) });
   const title = (id: string) => byId.get(id)?.title ?? "";
@@ -185,7 +123,7 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
     <div className="lm">
       <div className={`workspace ${styles.workspace}`}>
         {/* ───── 왼쪽: 그림 */}
-        <div className="graph-shell">
+        <div className="graph-shell og-shell">
           <div className="graph-toolbar">
             <label className={styles.weakToggle}>
               <input type="checkbox" checked={showWeak} onChange={(e) => setShowWeak(e.target.checked)} disabled={valid.length === strong.length} />
@@ -201,94 +139,27 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
             )}
           </div>
 
-          <div ref={stage} className={styles.stage}>
-            <svg
-              className={styles.svg}
-              viewBox={`0 0 ${size.w} ${size.h}`}
-              preserveAspectRatio="xMidYMid meet"
-              role="img"
-              aria-label={`프로젝트 ${projects.length}개, 기준 이상 연결 ${strong.length}개`}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={() => (drag.current = null)}
-            >
-              <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-                {/* 선 */}
-                {visible.map((r) => {
-                  const a = pos.get(r.a), b = pos.get(r.b);
-                  if (!a || !b) return null;
-                  const key = edgeKey(r);
-                  const weak = r.score < threshold;
-                  const on = sel?.type === "edge" && sel.key === key;
-                  const dim = focusIds && !(focusIds.has(r.a) && focusIds.has(r.b));
-                  const width = weak ? 1.2 : 1.8 + 5.5 * (r.score / (maxScore || 1));
-                  return (
-                    <g key={key} className={styles.edge + (dim ? " " + styles.dim : "")} data-hit onClick={() => selectEdge(r)}>
-                      <title>{`${title(r.a)} ↔ ${title(r.b)} · 유사도 ${fmt(r.score)}`}</title>
-                      <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={styles.edgeHit} />
-                      <line
-                        x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                        className={weak ? styles.edgeWeak : on ? styles.edgeOn : styles.edgeLine}
-                        strokeWidth={on ? width + 1.5 : width}
-                        strokeOpacity={weak || on ? undefined : 0.35 + 0.55 * (r.score / (maxScore || 1))}
-                      />
-                      {on && (
-                        <g transform={`translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2})`}>
-                          <rect x={-22} y={-11} width={44} height={22} rx={11} className={styles.edgeBadge} />
-                          <text textAnchor="middle" dy="4" className={styles.edgeBadgeText}>{fmt(r.score)}</text>
-                        </g>
-                      )}
-                    </g>
-                  );
-                })}
+          <ObsidianGraph
+            ref={graph}
+            nodes={ogNodes}
+            links={ogLinks}
+            selected={sel}
+            onSelect={setSel}
+            ariaLabel={`프로젝트 ${projects.length}개, 기준 이상 연결 ${strong.length}개`}
+          />
+          {/* 화면 읽기 프로그램·키보드용: 점을 Tab 으로 고를 수 있게 */}
+          <ul className="sr-only">
+            {projects.map((p) => (
+              <li key={p.id}><button type="button" aria-pressed={sel?.type === "node" && sel.id === p.id} onClick={() => selectNode(p.id)}>{p.title}, 자료 {p.record_count}개, 연결 {strongDegree.get(p.id) ?? 0}개</button></li>
+            ))}
+          </ul>
 
-                {/* 점 */}
-                {projects.map((p) => {
-                  const pt = pos.get(p.id);
-                  if (!pt) return null;
-                  const r = nodeRadius(p.record_count);
-                  const on = sel?.type === "node" && sel.id === p.id;
-                  const dim = focusIds && !focusIds.has(p.id);
-                  const degree = strongDegree.get(p.id) ?? 0;
-                  return (
-                    <g
-                      key={p.id}
-                      data-hit
-                      className={[styles.node, p.status === "done" ? styles.done : "", on ? styles.on : "", dim ? styles.dim : "", degree ? "" : styles.alone].join(" ")}
-                      transform={`translate(${pt.x} ${pt.y})`}
-                      role="button"
-                      tabIndex={0}
-                      aria-pressed={on}
-                      aria-label={`${p.title}, ${STATUS_LABEL[p.status]}, 자료 ${p.record_count}개, 연결 ${degree}개`}
-                      onClick={() => selectNode(p.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectNode(p.id); }
-                      }}
-                    >
-                      <title>{`${p.title} · 자료 ${p.record_count}개`}</title>
-                      <circle r={r + 6} className={styles.ring} />
-                      <circle r={r} className={styles.dot} />
-                      <text dy="4" textAnchor="middle" className={styles.count}>{p.record_count}</text>
-                      <text y={r + 16} textAnchor="middle" className={styles.label}>{short(p.title)}</text>
-                    </g>
-                  );
-                })}
-              </g>
-            </svg>
-          </div>
-
-          <div className="legend">
-            <span><i style={{ background: "var(--primary)" }} />진행 중</span>
-            <span><i style={{ background: "var(--sky)" }} />완료</span>
-            <span><i className={styles.legendLine} />선이 굵을수록 유사도 높음</span>
-            <span>점 안 숫자 = 자료 수</span>
-          </div>
+          <div className="og-legend" aria-hidden="true">점 크기 = 자료 수 · 선이 밝을수록 가까운 프로젝트 · 점을 끌어 보세요</div>
 
           <div className="zoom" aria-label="확대·축소">
-            <button type="button" onClick={() => zoomBy(1.25)} aria-label="확대">+</button>
-            <button type="button" onClick={() => zoomBy(0.8)} aria-label="축소">−</button>
-            <button type="button" onClick={() => setView({ k: 1, x: 0, y: 0 })} aria-label="원래 크기로" title="원래 크기로">⟲</button>
+            <button type="button" onClick={() => graph.current?.zoomBy(1.3)} aria-label="확대">+</button>
+            <button type="button" onClick={() => graph.current?.zoomBy(1 / 1.3)} aria-label="축소">−</button>
+            <button type="button" onClick={() => graph.current?.fit()} aria-label="한눈에 보기" title="한눈에 보기">⟲</button>
           </div>
         </div>
 

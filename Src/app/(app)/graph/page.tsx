@@ -6,6 +6,7 @@ import { buildDemoExplore } from "@/components/explore/demo";
 import { ExploreGraph, type ExplorePlace } from "@/components/explore/ExploreGraph";
 import styles from "@/components/explore/explore.module.css";
 import { GraphView } from "@/components/graph/GraphView";
+import { GraphTabs } from "@/components/graph/GraphTabs";
 import { StudentProvider } from "@/components/student/StudentData";
 import { requireUser } from "@/lib/server/auth";
 import { loadDictionary } from "@/lib/server/dictionary";
@@ -35,34 +36,13 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
   const view = one(sp.view) === "links" ? "links" : "explore";
   const demo = one(sp.demo) === "1";
 
-  const head = (
-    <div className="page-head">
-      <div>
-        <h1 className="title">연결 그래프</h1>
-        <p className="subtitle">
-          {view === "links"
-            ? "공통 태그로 계산한 프로젝트 사이의 연결이에요."
-            : "노드를 눌러 탐색하고, 내 프로젝트에 노트를 연결해요."}
-        </p>
-      </div>
-      {view === "explore" && <span className="sample-badge">{demo ? "시연 모드 · 예시 데이터" : "추천 = 점수표 × 내 기록 키워드"}</span>}
-    </div>
-  );
-  const tabs = (
-    <nav className={styles.modeTabs} aria-label="그래프 종류">
-      <Link href="/graph" className={view === "explore" ? "on" : ""}>진로 탐색</Link>
-      <Link href="/graph?view=links" className={view === "links" ? "on" : ""}>프로젝트 연결</Link>
-    </nav>
-  );
-
-  if (view === "links") {
+  // 두 화면을 함께 받아 두고 탭은 화면 안에서 바꾼다 (D091)
+  const linksBody = (async () => {
     const { dict } = await loadDictionary(supabase);
     const [projects, { relations, threshold }, cats] = await Promise.all([listProjects(supabase), latestRelations(supabase), keywordCategories(supabase)]);
     const tagInfo = tagInfoFor(new Set(relations.flatMap((r) => r.shared)), dict, cats);
     return (
-      <div className="page lm">
-        {head}
-        {tabs}
+      <>
         <p className="subtitle" style={{ margin: "-4px 0 12px" }}>
           유사도 {threshold.toFixed(2)} 이상이면 연결선으로 이어요. 연결이 없는 프로젝트는 따로 떨어진 점으로 보여요.
         </p>
@@ -72,9 +52,9 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
           threshold={threshold}
           tagInfo={tagInfo}
         />
-      </div>
+      </>
     );
-  }
+  })();
 
   const { dict } = await loadDictionary(supabase);
   const [projects, records, notes, scraps, todos, profile] = await Promise.all([
@@ -126,8 +106,11 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="page lm">
-      {head}
-      {tabs}
+      <GraphTabs
+        initial={view}
+        badge={<span className="sample-badge">{demo ? "시연 모드 · 예시 데이터" : "추천 = 점수표 × 내 기록 키워드"}</span>}
+        links={await linksBody}
+        explore={<>
       {demo && (
         <div className={styles.demoBand} role="note">
           <b>시연 모드</b>
@@ -162,6 +145,8 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
       <StudentProvider initialScraps={scraps} initialTodos={todos} readOnly={demo}>
         <ExploreGraph key={demo ? "demo" : "real"} data={data} projects={projects} notes={notes} place={place} open={open} />
       </StudentProvider>
+        </>}
+      />
     </div>
   );
 }
