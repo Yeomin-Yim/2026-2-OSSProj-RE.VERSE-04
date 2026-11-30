@@ -22,7 +22,7 @@ interface Props {
   ariaLabel: string;
 }
 
-type SimNode = OGNode & { x: number; y: number; vx: number; vy: number; r: number; fx: number | null; fy: number | null };
+type SimNode = OGNode & { deg: number; x: number; y: number; vx: number; vy: number; r: number; fx: number | null; fy: number | null };
 type View = { k: number; x: number; y: number };
 
 const C = {
@@ -72,10 +72,10 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
     const golden = Math.PI * (3 - Math.sqrt(5));
     nodes.forEach((n, i) => {
       const prev = old.get(n.id);
-      if (prev) { sim.set(n.id, { ...prev, ...n, r: radius(n.weight) }); return; }
+      if (prev) { sim.set(n.id, { ...prev, ...n, r: radius(n.weight), deg: 0 }); return; }
       // 처음: 해바라기 씨 배치로 고르게 흩어 두고, 물리로 정리 (가운데서 피어나듯)
       const rr = 10 * Math.sqrt(i + 0.5), th = i * golden;
-      sim.set(n.id, { ...n, x: rr * Math.cos(th), y: rr * Math.sin(th), vx: 0, vy: 0, r: radius(n.weight), fx: null, fy: null });
+      sim.set(n.id, { ...n, deg: 0, x: rr * Math.cos(th), y: rr * Math.sin(th), vx: 0, vy: 0, r: radius(n.weight), fx: null, fy: null });
     });
     s.sim = sim;
     s.list = [...sim.values()];
@@ -83,6 +83,7 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
       const a = sim.get(l.a), b = sim.get(l.b);
       return a && b ? [{ ...l, s: a, t: b }] : [];
     });
+    for (const l of s.links) { l.s.deg++; l.t.deg++; }
     s.maxScore = Math.max(0.0001, ...links.map((l) => l.score));
     s.alpha = Math.max(s.alpha, old.size ? 0.35 : 1);
     kick();
@@ -125,7 +126,9 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
       l.t.vx -= dx * k * 0.5; l.t.vy -= dy * k * 0.5; l.s.vx += dx * k * 0.5; l.s.vy += dy * k * 0.5;
     }
     for (const p of L) {
-      p.vx -= p.x * 0.012 * a; p.vy -= p.y * 0.012 * a;
+      // 가운데로 당기기. 연결 없는 점은 더 세게 — 멀리 튕겨 나가지 않고 무리 둘레에 둥글게 머문다(옵시디언처럼)
+      const gv = (p.deg ? 0.03 : 0.07) * a;
+      p.vx -= p.x * gv; p.vy -= p.y * gv;
       if (p.fx !== null) { p.x = p.fx; p.y = p.fy!; p.vx = p.vy = 0; continue; }
       p.vx *= 0.58; p.vy *= 0.58;
       p.x += p.vx; p.y += p.vy;
