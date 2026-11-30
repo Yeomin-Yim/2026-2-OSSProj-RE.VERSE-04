@@ -25,6 +25,8 @@ export const GENERAL_PROJECT = "일반 활동";
 
 export interface Draft {
   projects: DraftProject[];
+  /** 학생이 기다리는 동안 알려 준 이번 학기 프로젝트 이름 (D100). 묶기 AI 참고 + 저장 전에 닮은 제목을 이 말로 */
+  hints?: string[];
   /**
    * 프로젝트가 아닌 노트. 옮기지 않으면 '일반 활동'으로 저장한다.
    *   kind school: 학교생활·행사 (묻지 않음) · unsure: 학생에게 확인 (candidates 첫째가 추천)
@@ -66,10 +68,11 @@ export interface ImportResult {
  * 나머지 칸은 AI 가 묶는다. AI 결과가 단위를 빠뜨리거나 겹치면 다시 묻지 않고 규칙으로 바로잡는다(resolveAssignment).
  */
 /** 빠른 묶기를 먼저 써 볼지 (끄려면 GCAM_FAST_GROUP=0). 꼼꼼한 묶기의 생각 정도는 group.ts 와 같은 환경 변수 */
-const FAST_GROUP = process.env.GCAM_FAST_GROUP !== "0";
+// 사람 판단(D100): 한 번이라도 정확하게 묶는 게 낫다 → 기본은 끔. 켜려면 GCAM_FAST_GROUP=1
+const FAST_GROUP = process.env.GCAM_FAST_GROUP === "1";
 const GROUP_CAREFUL = (process.env.OPENAI_GROUP_EFFORT as "low" | "medium" | undefined) || "medium";
 
-export async function buildDraft(units: GcamUnit[], existing: ExistingProject[]) {
+export async function buildDraft(units: GcamUnit[], existing: ExistingProject[], hints: string[] = []) {
   const { sessions, dropped } = parseSessions(units);
   const unitText = new Map(units.map((u) => [u.id, u.text]));
   const sessionOf = new Map(sessions.flatMap((s) => s.units.map((u) => [u.id, s] as const)));
@@ -108,11 +111,11 @@ export async function buildDraft(units: GcamUnit[], existing: ExistingProject[])
     // 꼼꼼한 쪽(40~75초)은 그만둔다. 하나라도 빠뜨렸으면 지금까지처럼 꼼꼼한 결과를 기다린다 (low 실측: 빠뜨린 칸 5, 2026-11-23)
     const text = sessionsText(rest);
     const stop = new AbortController();
-    const careful = groupSessions(text, aiExisting, GROUP_CAREFUL, stop.signal);
+    const careful = groupSessions(text, aiExisting, GROUP_CAREFUL, stop.signal, hints);
     careful.catch(() => {}); // 빠른 쪽을 쓰고 그만둘 때 처리 안 된 거부가 남지 않게
     let picked: Awaited<typeof careful> | null = null;
     if (FAST_GROUP) {
-      const fast = await groupSessions(text, aiExisting, "low").catch(() => null);
+      const fast = await groupSessions(text, aiExisting, "low", undefined, hints).catch(() => null);
       if (fast) {
         const check = resolveAssignment(rest, [...fast.json.projects.flatMap((p) => p.notes.map((n) => n.unit_ids)), ...fast.json.unassigned.map((n) => n.unit_ids), ...fast.json.excluded.map((e) => e.unit_ids)]);
         if (!check.missing.length && !check.fixes.length) { picked = fast; stop.abort(); }

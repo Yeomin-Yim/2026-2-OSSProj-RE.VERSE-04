@@ -1,7 +1,7 @@
 // 거캠 회고록 가져오기: 업로드 → OCR(끊겨도 이어서) → 묶기 → 확정 저장.
 // 진행 상태는 imports 표 한 행에 있다 (supabase/migrations/0006_imports.sql). 화면이 쓰는 형식은 README.md 참고.
 
-import { hash, nearlySame, noteText, textSimilarity, parseSessions, placeUnsure, sourceKeys, type AskSeed, type GcamUnit } from "@/lib/core/index.ts";
+import { cleanHints, matchHints, hash, nearlySame, noteText, textSimilarity, parseSessions, placeUnsure, sourceKeys, type AskSeed, type GcamUnit } from "@/lib/core/index.ts";
 import type { Db } from "../auth";
 import { createProject } from "../projects/projects";
 import { createRecord, deleteRecord, moveRecord, updateRecordText } from "../projects/records";
@@ -137,11 +137,13 @@ export async function getImport(db: Db, id: string): Promise<ImportView> {
 export async function stepImport(db: Db, id: string): Promise<ImportView> {
   const { data: row, error } = await db
     .from("imports")
-    .select("file_path, status, page_count, pages_done, units, usage")
+    .select("file_path, status, page_count, pages_done, units, usage, draft")
     .eq("id", id)
     .single();
   if (error) throw new Error(error.message);
   if (row.status !== "reading") return getImport(db, id);
+  /** 읽는 동안 draft 칸에는 학생이 알려 준 프로젝트 이름만 있다 (D100) */
+  const hints: string[] = (row.draft as { hints?: string[] } | null)?.hints ?? [];
 
   const pdf = await download(db, row.file_path);
   const total: number = row.page_count ?? (await pageCount(pdf));
@@ -172,8 +174,10 @@ export async function stepImport(db: Db, id: string): Promise<ImportView> {
   const units: GcamUnit[] = (row.units as OcrUnit[])
     .toSorted((a, b) => a.page - b.page) // 같은 쪽 안의 순서는 유지된다 (stable sort)
     .map((u, i) => ({ id: `U${String(i + 1).padStart(4, "0")}`, ...u }));
-  const built = await buildDraft(units, await existingProjects(db));
-  const draft: Draft = { ...built.draft, auto: true }; // 검토 없이 자동 저장할 초안 (D039)
+  const built = await buildDraft(units, await existingProjects(db), hints);
+  // 묶는 동안 학생이 이름을 더 적었을 수 있다: 저장 직전에 다시 읽어 함께 둔다 (autoSave 가 닮은 제목을 바꾼다)
+  const { data: latest } = await db.from("imports").select("draft").eq("id", id).single();
+  const draft: Draft = { ...built.draft, auto: true, hints: (latest?.draft as { hints?: string[] } | null)?.hints ?? hints }; // 검토 없이 자동 저장할 초안 (D039)
   const usage = built.usage;
   const { error: saveError } = await db
     .from("imports")
@@ -366,7 +370,14 @@ export async function autoSave(db: Db, id: string) {
   if (error) throw new Error(error.message);
   // saving 에 멈춘 것은 confirmImport 의 잠금이 5분 뒤 다시 허용한다
   if ((data.status !== "ready" && data.status !== "saving") || !data.draft) return null;
-  const placed = placeUnsure(data.draft as Draft);
+  // 학생이 알려 준 이름과 닮은 새 프로젝트 제목은 학생의 말로 (D100). 묶음은 그대로, 이름만
+  const named = data.draft as Draft;
+  if (named.hints?.length) {
+    const fresh = named.projects.filter((p) => p.origin === "ai" && !p.existing_project_id);
+    const map = matchHints(fresh.map((p) => p.title), named.hints);
+    for (const p of fresh) p.title = map.get(p.title) ?? p.title;
+  }
+  const placed = placeUnsure(named);
   return confirmImport(db, id, placed.draft as Draft, placed.asks);
 }
 
@@ -380,6 +391,34 @@ async function readResult(db: Db, id: string): Promise<{ draft: Draft; result: I
 async function writeResult(db: Db, id: string, draft: Draft, result: ImportResult) {
   const { error } = await db.from("imports").update({ draft: { ...draft, result } }).eq("id", id);
   if (error) throw new Error(error.message);
+}
+
+/**
+ * 학생이 기다리는 동안 이번 학기 프로젝트 이름을 알려 준다 (D100).
+ *   읽는 중·묶은 뒤 저장 전: draft.hints 에 둔다 → 묶기 AI 참고 / 저장 직전 닮은 제목을 이 말로
+ *   이미 저장됨: 이번에 새로 만든 프로젝트 중 닮은 제목을 바로 바꾼다 (AI 를 다시 부르지 않음)
+ */
+export async function setHints(db: Db, id: string, list: string[]): Promise<{ stage: "before" | "renamed"; renamed: number }> {
+  const hints = cleanHints(list);
+  const { data, error } = await db.from("imports").select("status, draft").eq("id", id).single();
+  if (error) throw new Error(error.message);
+  if (data.status === "reading" || data.status === "ready") {
+    const { error: e } = await db.from("imports").update({ draft: { ...((data.draft as object | null) ?? {}), hints } }).eq("id", id).eq("status", data.status);
+    if (e) throw new Error(e.message);
+    return { stage: "before", renamed: 0 };
+  }
+  if (data.status !== "saved") return { stage: "before", renamed: 0 };
+  const { draft, result } = await readResult(db, id);
+  const fresh = result.projects.filter((p) => p.isNew && !p.classLike);
+  const map = matchHints(fresh.map((p) => p.title), hints);
+  for (const p of fresh) {
+    const title = map.get(p.title);
+    if (!title) continue;
+    const { error: e } = await db.from("projects").update({ title }).eq("id", p.id);
+    if (e) throw new Error(e.message);
+  }
+  await writeResult(db, id, { ...draft, hints }, { ...result, projects: result.projects.map((p) => ({ ...p, title: map.get(p.title) ?? p.title })) });
+  return { stage: "renamed", renamed: map.size };
 }
 
 /** 확인할 노트에 답: 고른 프로젝트로 옮긴다 */

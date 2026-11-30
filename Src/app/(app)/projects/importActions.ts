@@ -105,6 +105,14 @@ export async function importNoteText(recordId: string) {
   });
 }
 
+/** 기다리는 동안 알려 준 이번 학기 프로젝트 이름 (D100) */
+export async function setImportHints(id: string, hints: string[]) {
+  const { supabase } = await requireUser();
+  const r = await attempt(() => gcam.setHints(supabase, id, hints));
+  if (r.ok && r.stage === "renamed" && r.renamed) revalidatePath("/projects", "layout");
+  return r;
+}
+
 /** 결과를 봤다 (진행 칩을 내린다) */
 export async function markImportSeen(id: string) {
   const { supabase } = await requireUser();

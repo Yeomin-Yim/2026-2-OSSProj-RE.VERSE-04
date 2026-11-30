@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  answerImportAsk, discardImport, getActiveImport, importNoteText, markImportSeen, pollImport, runImportInBackground, saveReadyImport, startImport, undoImport,
+  answerImportAsk, discardImport, getActiveImport, importNoteText, setImportHints, markImportSeen, pollImport, runImportInBackground, saveReadyImport, startImport, undoImport,
 } from "@/app/(app)/projects/importActions";
 import type { ImportBrief } from "@/lib/server/gcam-import/import";
 import type { ImportResult } from "@/lib/server/gcam-import/draft";
@@ -214,13 +214,15 @@ export function ImportModal({ onClose }: Props) {
       {phase.k === "uploading" && <p className="imp-wait" role="status">PDF를 올리고 있어요…</p>}
       {phase.k === "reading" && (
         <>
+          {id && <HintBox importId={id} />}
           <div className="imp-bg" role="status">
             <b>다 올렸어요! 이제 기다리지 않아도 돼요.</b>
             <p>창을 닫고 다른 걸 해도 끝까지 읽고 정리해 둘게요. 다 되면 화면 오른쪽 아래에서 알려 드려요.</p>
           </div>
           {stopAsk ? (
             <div className="imp-confirm" role="alertdialog" aria-label="가져오기 중단 확인">
-              <p><b>가져오기를 멈출까요?</b><br />지금까지 읽은 내용은 버려지고, 이미 있던 기록은 그대로예요. 나중에 같은 PDF를 다시 넣으면 처음부터 읽어요.</p>
+              <b>가져오기를 멈출까요?</b>
+              <p>지금까지 읽은 내용은 버려져요. 나중에 같은 PDF를 다시 넣으면 처음부터 읽어요.</p>
               <div className="modal-actions">
                 <button className="btn" onClick={() => setStopAsk(false)}>계속 읽기</button>
                 <button className="btn danger" disabled={busy} onClick={stop}>{busy ? "멈추는 중…" : "중단하기"}</button>
@@ -291,6 +293,57 @@ export function ImportModal({ onClose }: Props) {
   );
 }
 
+/**
+ * 기다리는 동안 이번 학기 프로젝트 이름을 받는다 (D100). 적을 때마다 서버에 보내
+ * 묶기 전이면 AI 가 참고하고, 묶기가 시작된 뒤면 닮은 프로젝트 제목을 이 이름으로 바꾼다. 안 적어도 된다.
+ */
+function HintBox({ importId }: { importId: string }) {
+  const [list, setList] = useState<string[]>([]);
+  const [text, setText] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const send = (next: string[]) => {
+    setList(next);
+    void setImportHints(importId, next).then((r) => {
+      if (!r.ok) return setNote("이름을 전하지 못했어요. 다시 적어 주세요.");
+      setNote(r.stage === "renamed" ? (r.renamed ? "이미 정리가 끝나서, 닮은 프로젝트 이름을 바꿔 뒀어요." : "이미 정리가 끝났어요. 닮은 프로젝트가 없어서 그대로 뒀어요.") : "고마워요! 묶을 때 참고할게요.");
+    }, () => setNote("이름을 전하지 못했어요. 다시 적어 주세요."));
+  };
+  const add = () => {
+    const t = text.trim();
+    if (!t || list.includes(t) || list.length >= 10) return;
+    setText("");
+    send([...list, t]);
+  };
+  return (
+    <section className="imp-hint">
+      <b>기다리는 동안, 이번 학기에 한 프로젝트를 알려 줄래요?</b>
+      <p>이름만 적어도 돼요. 더 정확하게 묶는 데 써요. 안 적어도 괜찮아요.</p>
+      <div className="imp-hint-row">
+        <input
+          value={text}
+          maxLength={30}
+          placeholder="예: 비건 지도 팀 프로젝트, 개주프 e북"
+          aria-label="이번 학기 프로젝트 이름"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }}
+        />
+        <button type="button" className="btn sm" disabled={!text.trim()} onClick={add}>추가</button>
+      </div>
+      {list.length > 0 && (
+        <div className="imp-hint-chips">
+          {list.map((h) => (
+            <span key={h} className="imp-hint-chip">
+              {h}
+              <button type="button" aria-label={`${h} 빼기`} onClick={() => send(list.filter((x) => x !== h))}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      {note && <small className="imp-hint-note" role="status">{note}</small>}
+    </section>
+  );
+}
+
 /** 확인할 노트: 제목을 누르면 본문이 펼쳐진다 — 읽어 봐야 어디 둘지 고를 수 있다 (D097) */
 function AskNote({ recordId, title }: { recordId: string; title: string }) {
   const [open, setOpen] = useState(false);
@@ -311,7 +364,10 @@ function AskNote({ recordId, title }: { recordId: string; title: string }) {
       </button>
       {open && (
         <div className="imp-ask-body">
-          {failed ? "내용을 불러오지 못했어요." : text === null ? <span className="imp-ask-loading">불러오는 중…</span> : text || "(내용 없음)"}
+          <span className="imp-ask-body-k">노트 내용</span>
+          <div className="imp-ask-body-t">
+            {failed ? "내용을 불러오지 못했어요." : text === null ? <span className="imp-ask-loading">불러오는 중…</span> : text || "(내용 없음)"}
+          </div>
         </div>
       )}
     </>
@@ -325,6 +381,18 @@ function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
 }) {
   const [undoAsk, setUndoAsk] = useState(false);
   const open = result.asks.filter((a) => !a.answered);
+  // 아직 정하지 않은 노트가 있는데 다른 곳으로 가려 하면 한 번 묻는다 (D101): 무엇을 확인해야 하는지 모르고 넘어가지 않게
+  const router = useRouter();
+  const [leave, setLeave] = useState<{ go: () => void } | null>(null);
+  const asksRef = useRef<HTMLElement>(null);
+  const guard = (go: () => void) => (open.length ? setLeave({ go }) : go());
+  const focusAsks = () => {
+    setLeave(null);
+    asksRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    asksRef.current?.classList.remove("nudge");
+    void asksRef.current?.offsetWidth;
+    asksRef.current?.classList.add("nudge");
+  };
   const now = open.slice(0, ASK_AT_ONCE);
   const total = result.created + result.updated;
   return (
@@ -342,7 +410,7 @@ function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
       </div>
 
       {now.length > 0 && (
-        <section className="imp-asks" aria-label="확인할 노트">
+        <section ref={asksRef} className="imp-asks" aria-label="확인할 노트">
           <h4>이 노트는 어디 거예요? <span>{open.length > ASK_AT_ONCE ? `${open.length}개 중 ${ASK_AT_ONCE}개` : `${open.length}개`}</span></h4>
           {now.map((a) => (
             <div key={a.record_id} className="imp-ask">
@@ -365,7 +433,7 @@ function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
         const main = result.projects.filter((p) => !p.classLike);
         const cls = result.projects.filter((p) => p.classLike);
         const row = (p: ImportResult["projects"][number]) => (
-          <button key={p.id} className="imp-proj-row" onClick={() => onOpen(p.id)}>
+          <button key={p.id} className="imp-proj-row" onClick={() => guard(() => onOpen(p.id))}>
             <i className="sq" />
             <span>{p.title || "(이름 없음)"}{p.isNew && !p.classLike && <em>새 프로젝트</em>}</span>
             <small>노트 {p.notes}</small>
@@ -387,7 +455,16 @@ function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
         );
       })()}
 
-      {undoAsk ? (
+      {leave ? (
+        <div className="imp-confirm" role="alertdialog" aria-label="정하지 않은 노트 확인">
+          <b>아직 어디 둘지 정하지 않은 노트가 {open.length}개 있어요</b>
+          <p>지금 넘어가면 &apos;(지금)&apos; 표시된 곳에 그대로 둘게요. 나중에 프로젝트에서 ⋮ 메뉴로 옮길 수도 있어요.</p>
+          <div className="modal-actions">
+            <button className="btn" onClick={() => { const g = leave.go; setLeave(null); g(); }}>그대로 두고 넘어가기</button>
+            <button className="btn primary" onClick={focusAsks}>노트 정하기</button>
+          </div>
+        </div>
+      ) : undoAsk ? (
         <div className="imp-confirm" role="alertdialog" aria-label="되돌리기 확인">
           <p>이번에 <b>새로 만든 노트 {result.created_record_ids.length}개</b>와 비게 되는 새 프로젝트를 지워요. 원래 있던 기록과 직접 고친 노트는 그대로예요.</p>
           <div className="modal-actions">
@@ -398,8 +475,8 @@ function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
       ) : (
         <div className="modal-actions">
           {result.created_record_ids.length > 0 && <button className="btn left ghost" disabled={busy} onClick={() => setUndoAsk(true)}>되돌리기</button>}
-          <Link className="btn" href="/graph" onClick={onDone}>추천 보러 가기</Link>
-          <button className="btn primary" onClick={onDone}>확인</button>
+          <Link className="btn" href="/graph" onClick={(e) => { if (open.length) { e.preventDefault(); guard(() => { onDone(); router.push("/graph"); }); } else onDone(); }}>추천 보러 가기</Link>
+          <button className="btn primary" onClick={() => guard(onDone)}>확인</button>
         </div>
       )}
     </div>
@@ -440,10 +517,11 @@ function Steps({ phase, view, uploaded }: { phase: Phase; view: { page_count: nu
   const secs = since ? Math.floor((now - since) / 1000) : 0;
   const groupFrac = Math.min(0.95, 1 - Math.exp(-secs / 25));
   // 단계마다 막대 하나씩 (D099, 사람 지시): 지금 단계는 흘러가고, 끝난 단계는 꽉 찬다. null 이면 막대 없음
-  const upFrac = uploaded ? 1 : phase.k === "uploading" ? 0.5 : null;
+  // 끝난 단계에는 막대를 남기지 않는다 (체크 표시로 충분, 사람 지시)
+  const upFrac = !uploaded && phase.k === "uploading" ? 0.5 : null;
   const steps = [
     { label: "PDF 올리기", detail: phase.k === "uploading" ? "올리는 중" : uploaded ? "완료" : "", frac: upFrac },
-    { label: "글자 읽기", detail: total === null ? (at === 1 ? "쪽수 확인 중" : "") : at === 1 ? `${done} / ${total}쪽 · 한 번에 ${Math.min(READ_AT_ONCE, total)}쪽씩 읽는 중` : `${total}쪽 완료`, frac: at > 1 ? 1 : at === 1 ? readFrac : null },
+    { label: "글자 읽기", detail: total === null ? (at === 1 ? "쪽수 확인 중" : "") : at === 1 ? `${done} / ${total}쪽 · 한 번에 ${Math.min(READ_AT_ONCE, total)}쪽씩 읽는 중` : `${total}쪽 완료`, frac: at === 1 ? readFrac : null },
     { label: "프로젝트로 묶기", detail: at === 2 ? (secs ? `보통 10초~1분 · ${secs}초째` : "보통 10초~1분") : "", frac: at === 2 ? groupFrac : null },
     { label: "정리해서 저장", detail: "", frac: null as number | null },
   ];

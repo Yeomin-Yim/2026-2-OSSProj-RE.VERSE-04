@@ -1495,41 +1495,45 @@ body.note-dragging .proj-item.drop-ok,body.note-dragging .imp-chip.drop-ok{trans
 .ctx-menu button.danger:hover{background:#FDECEC}
 body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 
-/* 확인할 노트: 제목을 눌러 본문 펼치기 (D097) */
-.imp-ask-title{display:flex;align-items:center;gap:8px;width:100%;padding:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
-.imp-ask-title b{flex:1;min-width:0;color:var(--navy)}
-.imp-ask-title span{flex:none;display:inline-flex;align-items:center;gap:2px;font-size:11.5px;font-weight:700;color:var(--primary)}
-.imp-ask-title span svg{width:13px;height:13px}
-.imp-ask-title:hover b{text-decoration:underline;text-underline-offset:3px}
-.imp-ask-body{margin:8px 0 2px;max-height:180px;overflow:auto;padding:10px 12px;border-radius:10px;background:#fff;border:1px solid #F6E7A8;font-size:12.5px;line-height:1.7;color:var(--text);white-space:pre-wrap;word-break:keep-all;animation:fadein .2s ease}
-.imp-ask-loading{color:var(--hint)}
-
-/* ───────── 진로 탐색 도구 줄 (D098) ─────────
-   관점 5개 → 버튼 하나 + 펼침 목록. 자물쇠는 도구 줄 맨 끝(처음부터와 겹치지 않게). */
-.lens-pick{position:relative}
-.lens-pick-btn{display:inline-flex;align-items:center;gap:6px}
-.lens-pick-btn svg{width:13px;height:13px;color:var(--hint);transition:transform .2s}
-.lens-pick-btn.active svg{transform:rotate(180deg)}
-.lens-pick-k{padding:1px 6px;border-radius:6px;background:var(--lav);color:var(--primary);font-size:10.5px;font-weight:800}
-.lens-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:20;width:260px;padding:6px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 12px 32px rgba(27,42,74,.16);animation:popin .14s ease}
-.lens-opt{display:flex;flex-direction:column;gap:2px;width:100%;padding:9px 11px;border:0;border-radius:10px;background:none;font:inherit;text-align:left;cursor:pointer}
-.lens-opt b{font-size:13px;color:var(--navy)}
-.lens-opt small{font-size:11.5px;line-height:1.45;color:var(--sub);word-break:keep-all}
-.lens-opt:hover:not(:disabled){background:#F3F6FC}
-.lens-opt.on{background:var(--lav)}
-.lens-opt.on b{color:var(--primary)}
-.lens-opt:disabled{opacity:.45;cursor:default}
-.g-lock.g-lock-inline{position:static;width:32px;height:32px;border:1px solid transparent}
-.lm .toolbar-actions{align-items:center}
-
 /* 가져오기: 단계마다 진행 막대 · 중단 (D099) */
 .imp-steps .t{flex:1;min-width:0}
 .imp-sbar{display:block;height:5px;margin-top:7px;max-width:320px;border-radius:99px;background:#E6ECF6;overflow:hidden}
 .imp-sbar i{display:block;height:100%;border-radius:inherit;background:var(--primary);transition:width .5s linear}
-.imp-sbar.full i{background:var(--ok,#2F9E6B)}
 .imp-sbar.live i{background:linear-gradient(90deg,var(--primary),#5B93E6,var(--primary));background-size:200% 100%;animation:imp-flow 1.6s linear infinite}
 @keyframes imp-flow{from{background-position:200% 0}to{background-position:0 0}}
 .modal-actions .btn.left{margin-right:auto}
 .btn.danger-text{color:var(--danger)}
 .btn.danger-text:hover{background:#FDECEC}
 @media (prefers-reduced-motion: reduce){.imp-sbar.live i{animation:none}}
+
+/* 확인할 노트: 제목을 눌러 본문 펼치기 (D097 → D101 다듬기) */
+.imp-ask-title{display:flex;align-items:center;gap:8px;width:100%;padding:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
+.imp-ask-title b{flex:1;min-width:0;color:var(--navy)}
+.imp-ask-title span{flex:none;display:inline-flex;align-items:center;gap:3px;padding:3px 8px 3px 10px;border-radius:99px;background:#fff;border:1px solid #F1DE96;font-size:11px;font-weight:700;color:#8A6400;transition:background .15s}
+.imp-ask-title span svg{width:12px;height:12px}
+.imp-ask-title:hover span{background:#FFF3C4}
+.imp-ask-body{position:relative;margin:10px 0 4px;border-radius:12px;background:#fff;border:1px solid #F3E3A6;box-shadow:0 2px 8px rgba(154,107,0,.06);overflow:hidden;animation:fadein .2s ease}
+.imp-ask-body-k{display:block;padding:8px 14px 0;font-size:10.5px;font-weight:800;letter-spacing:.04em;color:#B08400}
+.imp-ask-body-t{max-height:200px;overflow:auto;padding:6px 14px 14px;font-size:13px;line-height:1.75;color:var(--text);white-space:pre-wrap;word-break:keep-all;scrollbar-width:thin}
+.imp-ask-loading{color:var(--hint)}
+.imp-asks.nudge{animation:imp-nudge .9s ease}
+@keyframes imp-nudge{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 4px rgba(242,196,70,.45);border-radius:14px}}
+
+/* 확인·중단 상자: 위 내용과 띄우고 제목·설명·버튼을 또렷하게 (D101) */
+.imp-confirm{margin-top:18px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:#F8FAFE}
+.imp-confirm>b{display:block;font-size:14px;color:var(--navy);letter-spacing:-.01em}
+.imp-confirm>p{margin:6px 0 14px;font-size:12.5px;line-height:1.65;color:var(--sub);word-break:keep-all}
+.imp-confirm .modal-actions{margin:0;padding:0;border:0}
+
+/* 기다리는 동안 프로젝트 이름 받기 (D100) */
+.imp-hint{margin:16px 0 4px;padding:14px 16px;border:1px dashed var(--lav-line);border-radius:14px;background:#fff}
+.imp-hint>b{display:block;font-size:13.5px;color:var(--navy)}
+.imp-hint>p{margin:3px 0 10px;font-size:12px;color:var(--sub)}
+.imp-hint-row{display:flex;gap:6px}
+.imp-hint-row input{flex:1;min-width:0;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:13px}
+.imp-hint-row input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(44,108,203,.12)}
+.imp-hint-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.imp-hint-chip{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 6px 0 11px;border-radius:99px;background:var(--lav);color:var(--primary);font-size:12px;font-weight:700;animation:popin .14s ease}
+.imp-hint-chip button{width:20px;height:20px;border:0;border-radius:50%;background:transparent;color:inherit;font-size:14px;line-height:1;cursor:pointer}
+.imp-hint-chip button:hover{background:rgba(44,108,203,.12)}
+.imp-hint-note{display:block;margin-top:8px;font-size:11.5px;color:var(--ok,#2F9E6B);font-weight:600}
