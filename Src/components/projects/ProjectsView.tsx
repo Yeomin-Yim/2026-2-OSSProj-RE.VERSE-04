@@ -41,8 +41,16 @@ export function ProjectsView(props: Props) {
   // 목록: 팀·개인주제 프로젝트(최근 순) 위, 과목·일반 활동은 아래에 접어 둔다 (판단기록 D24)
   const groups = orderProjects(props.projects);
   const [showOther, setShowOther] = useState(() => groups.other.some((p) => p.id === props.project.id));
+  // 다른 프로젝트를 누르면 새 화면이 올 때까지(약 1초) 목록 선택을 먼저 옮기고, 지금 화면은 살짝 흐리게 둔다.
+  // 로딩 장면은 띄우지 않는다(D036). 새 화면은 key 가 바뀌어 새로 그려지므로 이 값은 저절로 비워진다 (D065)
+  const [switching, setSwitching] = useState<ProjectRow | null>(null);
+  const go = (p: ProjectRow) => (e: React.MouseEvent) => {
+    if (p.id === props.project.id || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    setSwitching(p);
+  };
+  const selId = switching?.id ?? props.project.id;
   const item = (p: ProjectRow) => (
-    <Link key={p.id} href={`/projects/${p.id}`} className={"proj-item" + (p.id === props.project.id ? " sel" : "")}>
+    <Link key={p.id} href={`/projects/${p.id}`} onClick={go(p)} className={"proj-item" + (p.id === selId ? " sel" : "")}>
       <ProjItemBody p={p} />
     </Link>
   );
@@ -85,15 +93,15 @@ export function ProjectsView(props: Props) {
               </button>
               {showOther ? groups.other.map(item) : (
                 <div className="proj-group-chips">
-                  {groups.other.map((p) => <Link key={p.id} href={`/projects/${p.id}`} className="imp-chip subj">{p.title}</Link>)}
+                  {groups.other.map((p) => <Link key={p.id} href={`/projects/${p.id}`} onClick={go(p)} className="imp-chip subj">{p.title}</Link>)}
                 </div>
               )}
             </>
           )}
         </div>
 
-        {/* 가운데: 프로젝트 상세 */}
-        <div className="card panel">
+        {/* 가운데: 프로젝트 상세. 넘어가는 중엔 흐리게, 새로 그려지면 그 흐림에서 이어서 밝아진다 (D065) */}
+        <div className={"card panel proj-detail" + (switching ? " switching" : "")} aria-busy={!!switching}>
           <div className="detail-head">
             <div>
               <h2>{project.title}</h2>
@@ -174,6 +182,7 @@ export function ProjectsView(props: Props) {
             onEditProject={() => setModal("edit")}
             onAddNote={() => openAdd("file")}
             classLike={!groups.main.some((p) => p.id === project.id)}
+            switchingTo={switching?.title ?? null}
             onShowFiles={() => setTab("files")}
             onShowResult={() => setTab("result")}
           />

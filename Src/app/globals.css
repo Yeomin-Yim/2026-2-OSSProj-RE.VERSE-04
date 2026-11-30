@@ -1177,3 +1177,11 @@ span.nv-pno{color:var(--sub)}
 .mascot-btns{transition:opacity .2s}
 .mascot-btns.typing{opacity:0;visibility:hidden}
 .type-rest{visibility:hidden}
+
+/* 프로젝트 사이 이동 (D065): 움직임 없이 투명도만. 흐린 값(.45)에서 새 화면이 이어서 밝아진다 */
+.proj-detail{animation:projin .25s ease-out}
+.proj-detail.switching{opacity:.45;pointer-events:none;transition:opacity .18s ease-out}
+.mascot-panel .ready-head,.mascot-panel .ready-bar,.mascot-panel .chips,.mascot-panel .ready-period{animation:projin .25s ease-out}
+.mascot-panel.switching .ready-head,.mascot-panel.switching .ready-bar,.mascot-panel.switching .chips,.mascot-panel.switching .ready-period,.mascot-panel.switching .mascot-btns{opacity:.45;pointer-events:none;transition:opacity .18s ease-out}
+@keyframes projin{from{opacity:.45}}
+@media (prefers-reduced-motion: reduce){.proj-detail,.mascot-panel .ready-head,.mascot-panel .ready-bar,.mascot-panel .chips,.mascot-panel .ready-period{animation:none}}

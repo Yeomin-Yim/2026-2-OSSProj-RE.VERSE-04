@@ -31,6 +31,8 @@ interface Props {
   onShowFiles: () => void;
   /** 결과 칩을 누르면 결과 탭도 함께 연다 (D063) */
   onShowResult: () => void;
+  /** 다른 프로젝트로 넘어가는 중이면 그 이름 (D065) */
+  switchingTo?: string | null;
   /** 과목 수업·일반 활동 프로젝트: 역할·기간을 묻지 않는다 (D040) */
   classLike?: boolean;
 }
@@ -119,7 +121,8 @@ export function RightPanel(props: Props) {
   const periodGuess = g?.key === "period" && !answering && !viewing && guess;
   const view = viewing && viewing !== "period" && viewing !== "evidence" ? summaryOf(viewing) : null;
   const evidenceCount = records.filter((r) => r.has_file || !!r.url || r.kind === "photo").length;
-  const say = answering ? `${CHECK_LABEL[answering]} — 짧게 적어도 괜찮아.`
+  const say = props.switchingTo ? `${props.switchingTo} 기록 펼쳐 보는 중…`
+    : answering ? `${CHECK_LABEL[answering]} — 짧게 적어도 괜찮아.`
     : viewing === "period" ? `기간은 ${md(project.start_date!)}부터 ${project.end_date ? md(project.end_date) + "까지야." : "지금까지 진행 중이야."}`
     : viewing === "evidence" ? (evidenceCount ? `사진·파일·링크 자료 ${evidenceCount}개가 증빙이 돼. 자료 탭에 모아 뒀어.` : "사진·파일·링크 자료가 있으면 증빙이 돼. 하나 올려 줄래?")
     : viewing ? (view
@@ -129,20 +132,25 @@ export function RightPanel(props: Props) {
     : g ? SAY[g.key].say : "이 프로젝트는 포트폴리오에 쓸 준비가 됐어!";
 
   // 말이 바뀔 때마다 처음부터 한 글자씩: 말풍선 → 아래 문장 → 버튼 (D064). 패널을 누르면 바로 끝까지
-  const line = `${say}\u0000${view?.text ?? ""}`;
+  const shownView = props.switchingTo ? null : view;
+  const line = `${say}\u0000${shownView?.text ?? ""}`;
   const [typing, setTyping] = useState({ line, bubble: false, below: false, skip: false });
   if (typing.line !== line) setTyping({ line, bubble: false, below: false, skip: false });
-  const typedAll = typing.skip || (typing.bubble && (!view || typing.below));
+  const typedAll = !props.switchingTo && (typing.skip || (typing.bubble && (!shownView || typing.below)));
   const skipTyping = () => { if (!typedAll) setTyping((t) => ({ ...t, skip: true })); };
 
   // 과목·일반 활동은 '수업 기록을 모으는 곳'. 포트폴리오 항목(역할·문제…)을 묻는 건 말이 안 된다
   if (props.classLike) {
     return (
-      <div className="card panel mascot-panel">
+      <div className={"card panel mascot-panel" + (props.switchingTo ? " switching" : "")}>
         <div className="mascot-row">
           <Mascot />
-          <div className="mascot-bubble">
-            {project.title === "일반 활동" ? "학교생활·행사 기록을 모아 두는 곳이야." : `${project.title} 수업 기록 ${records.length}개를 모아 뒀어.`} 포트폴리오에는 팀·개인주제 프로젝트가 주로 들어가.
+          <div className="mascot-bubble" role="status" aria-live="polite">
+            <Typewriter
+              key={props.switchingTo ?? project.id}
+              text={props.switchingTo ? say
+                : `${project.title === "일반 활동" ? "학교생활·행사 기록을 모아 두는 곳이야." : `${project.title} 수업 기록 ${records.length}개를 모아 뒀어.`} 포트폴리오에는 팀·개인주제 프로젝트가 주로 들어가.`}
+            />
           </div>
         </div>
         <p className="ready-period">팀·개인주제와 이어지는 수업 기록은 ⋮ 메뉴에서 그 프로젝트로 옮길 수 있어요.</p>
@@ -151,7 +159,7 @@ export function RightPanel(props: Props) {
   }
 
   return (
-    <div className="card panel mascot-panel" onClick={skipTyping}>
+    <div className={"card panel mascot-panel" + (props.switchingTo ? " switching" : "")} onClick={skipTyping}>
       <div className="mascot-row">
         <Mascot mood={!g && !answering ? "happy" : undefined} />
         <div className="mascot-bubble" role="status" aria-live="polite">
@@ -163,7 +171,7 @@ export function RightPanel(props: Props) {
         <>
           {view && (
             <div className="mascot-view">
-              <Typewriter key={line} text={view.text} speed={14} start={typing.bubble || typing.skip} skip={typing.skip} onDone={() => setTyping((t) => (t.line === line ? { ...t, below: true } : t))} />
+              <Typewriter key={line} text={view.text} speed={14} skip={typing.skip} onDone={() => setTyping((t) => (t.line === line ? { ...t, below: true } : t))} />
             </div>
           )}
           <div className={"mascot-btns" + (typedAll ? "" : " typing")}>
