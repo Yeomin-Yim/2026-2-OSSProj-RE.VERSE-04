@@ -1521,3 +1521,15 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .lens-opt:disabled{opacity:.45;cursor:default}
 .g-lock.g-lock-inline{position:static;width:32px;height:32px;border:1px solid transparent}
 .lm .toolbar-actions{align-items:center}
+
+/* 가져오기: 단계마다 진행 막대 · 중단 (D099) */
+.imp-steps .t{flex:1;min-width:0}
+.imp-sbar{display:block;height:5px;margin-top:7px;max-width:320px;border-radius:99px;background:#E6ECF6;overflow:hidden}
+.imp-sbar i{display:block;height:100%;border-radius:inherit;background:var(--primary);transition:width .5s linear}
+.imp-sbar.full i{background:var(--ok,#2F9E6B)}
+.imp-sbar.live i{background:linear-gradient(90deg,var(--primary),#5B93E6,var(--primary));background-size:200% 100%;animation:imp-flow 1.6s linear infinite}
+@keyframes imp-flow{from{background-position:200% 0}to{background-position:0 0}}
+.modal-actions .btn.left{margin-right:auto}
+.btn.danger-text{color:var(--danger)}
+.btn.danger-text:hover{background:#FDECEC}
+@media (prefers-reduced-motion: reduce){.imp-sbar.live i{animation:none}}

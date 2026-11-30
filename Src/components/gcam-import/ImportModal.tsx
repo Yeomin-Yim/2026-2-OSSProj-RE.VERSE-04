@@ -134,6 +134,18 @@ export function ImportModal({ onClose }: Props) {
     }
   }
 
+  // 가져오기 중단 (D099): 서버의 가져오기를 지우면 일꾼은 다음 단계에서 멈춘다(지운 가져오기는 이어서 읽지 않음)
+  const [stopAsk, setStopAsk] = useState(false);
+  function stop() {
+    if (!id) return;
+    void act(() => discardImport(id), () => {
+      announceImport(null);
+      setStopAsk(false);
+      restart();
+      toast("가져오기를 멈췄어요");
+    });
+  }
+
   function restart() {
     watching.current = null;
     setId(null);
@@ -206,9 +218,20 @@ export function ImportModal({ onClose }: Props) {
             <b>다 올렸어요! 이제 기다리지 않아도 돼요.</b>
             <p>창을 닫고 다른 걸 해도 끝까지 읽고 정리해 둘게요. 다 되면 화면 오른쪽 아래에서 알려 드려요.</p>
           </div>
-          <div className="modal-actions">
-            <button className="btn primary" onClick={onClose}>닫고 다른 거 하기</button>
-          </div>
+          {stopAsk ? (
+            <div className="imp-confirm" role="alertdialog" aria-label="가져오기 중단 확인">
+              <p><b>가져오기를 멈출까요?</b><br />지금까지 읽은 내용은 버려지고, 이미 있던 기록은 그대로예요. 나중에 같은 PDF를 다시 넣으면 처음부터 읽어요.</p>
+              <div className="modal-actions">
+                <button className="btn" onClick={() => setStopAsk(false)}>계속 읽기</button>
+                <button className="btn danger" disabled={busy} onClick={stop}>{busy ? "멈추는 중…" : "중단하기"}</button>
+              </div>
+            </div>
+          ) : (
+            <div className="modal-actions">
+              {id && <button className="btn left ghost danger-text" onClick={() => setStopAsk(true)}>가져오기 중단</button>}
+              <button className="btn primary" onClick={onClose}>닫고 다른 거 하기</button>
+            </div>
+          )}
         </>
       )}
 
@@ -383,30 +406,46 @@ function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
   );
 }
 
+/** 서버가 한 번에 동시에 읽는 쪽 수 (lib/server/gcam-import/import.ts PARALLEL × BATCH) */
+const READ_AT_ONCE = 24;
+
 function Steps({ phase, view, uploaded }: { phase: Phase; view: { page_count: number | null; pages_done: number } | null; uploaded: boolean }) {
   const total = view?.page_count ?? null;
   const done = view?.pages_done ?? 0;
   const readAll = total !== null && done >= total;
   const at = phase.k === "uploading" || !uploaded ? 0 : !view || !readAll ? 1 : 2;
+  const moving = phase.k === "reading" || phase.k === "uploading";
 
-  // 묶기는 서버 한 번 호출이라 진행률이 없다: 흐른 시간으로 막대를 채운다 (보통 40~75초, 판단기록 D22). 95%에서 멈춘다
-  const grouping = at === 2 && phase.k === "reading";
-  const [since, setSince] = useState<number | null>(null);
+  // 1초마다 다시 그린다: 서버 숫자가 그대로여도 막대가 흘러가게 (D099)
   const [, tick] = useState(0);
   useEffect(() => {
-    if (!grouping) { setSince(null); return; }
-    setSince((s) => s ?? Date.now());
-    const t = setInterval(() => tick((n) => n + 1), 1000);
+    if (!moving) return;
+    const t = setInterval(() => tick((n) => n + 1), 500);
     return () => clearInterval(t);
-  }, [grouping]);
-  const secs = since ? Math.floor((Date.now() - since) / 1000) : 0;
-  const groupPct = Math.min(95, Math.round(100 * (1 - Math.exp(-secs / 30))));
+  }, [moving]);
+  // 읽은 쪽 수가 마지막으로 바뀐 때 · 묶기를 시작한 때
+  const [doneAt, setDoneAt] = useState({ done, at: Date.now() });
+  if (doneAt.done !== done) setDoneAt({ done, at: Date.now() });
+  const grouping = at === 2 && phase.k === "reading";
+  const [since, setSince] = useState<number | null>(null);
+  if (grouping && since === null) setSince(Date.now());
+  if (!grouping && since !== null) setSince(null);
 
+  const now = Date.now();
+  // 읽기: 서버는 24쪽을 한꺼번에 끝내고서야 숫자를 올린다 → 지금 읽는 묶음 안에서는 시간으로 조금씩(그 묶음 끝을 넘지 않게)
+  const next = total === null ? 0 : Math.min(total, done + READ_AT_ONCE);
+  const creep = (next - done) * 0.9 * (1 - Math.exp(-(now - doneAt.at) / 7000));
+  const readFrac = total ? Math.min(1, (done + (at === 1 ? creep : 0)) / total) : 0;
+  // 묶기는 서버 한 번 호출이라 흐른 시간으로 (보통 10초~1분). 95%에서 멈춘다
+  const secs = since ? Math.floor((now - since) / 1000) : 0;
+  const groupFrac = Math.min(0.95, 1 - Math.exp(-secs / 25));
+  // 단계마다 막대 하나씩 (D099, 사람 지시): 지금 단계는 흘러가고, 끝난 단계는 꽉 찬다. null 이면 막대 없음
+  const upFrac = uploaded ? 1 : phase.k === "uploading" ? 0.5 : null;
   const steps = [
-    { label: "PDF 올리기", detail: phase.k === "uploading" ? "올리는 중" : uploaded ? "완료" : "" },
-    { label: "글자 읽기", detail: total === null ? (at === 1 ? "쪽수 확인 중" : "") : `${done} / ${total}쪽` },
-    { label: "프로젝트로 묶기", detail: at === 2 ? (secs ? `보통 1분 · ${secs}초` : "보통 1분 걸려요") : "" },
-    { label: "정리해서 저장", detail: "" },
+    { label: "PDF 올리기", detail: phase.k === "uploading" ? "올리는 중" : uploaded ? "완료" : "", frac: upFrac },
+    { label: "글자 읽기", detail: total === null ? (at === 1 ? "쪽수 확인 중" : "") : at === 1 ? `${done} / ${total}쪽 · 한 번에 ${Math.min(READ_AT_ONCE, total)}쪽씩 읽는 중` : `${total}쪽 완료`, frac: at > 1 ? 1 : at === 1 ? readFrac : null },
+    { label: "프로젝트로 묶기", detail: at === 2 ? (secs ? `보통 10초~1분 · ${secs}초째` : "보통 10초~1분") : "", frac: at === 2 ? groupFrac : null },
+    { label: "정리해서 저장", detail: "", frac: null as number | null },
   ];
 
   return (
@@ -415,20 +454,18 @@ function Steps({ phase, view, uploaded }: { phase: Phase; view: { page_count: nu
         {steps.map((s, i) => (
           <li key={s.label} className={i < at ? "done" : i === at ? (phase.k === "error" ? "cur err" : "cur") : ""} aria-current={i === at ? "step" : undefined}>
             <span className="n">{i < at ? <Icon name="check" /> : i + 1}</span>
-            <span className="t">{s.label}{s.detail && <small>{s.detail}</small>}</span>
+            <span className="t">
+              {s.label}{s.detail && <small>{s.detail}</small>}
+              {s.frac !== null && (
+                <span className={"imp-sbar" + (i === at && moving ? " live" : "") + (i < at ? " full" : "")} role="progressbar" aria-label={`${s.label} 진행`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(s.frac * 100)}>
+                  <i style={{ width: `${Math.round(s.frac * 100)}%` }} />
+                </span>
+              )}
+            </span>
             {i === at && phase.k !== "error" && <span className="spinner" aria-hidden="true" />}
           </li>
         ))}
       </ol>
-      {grouping ? (
-        <div className="imp-bar group" role="progressbar" aria-label="묶는 중" aria-valuemin={0} aria-valuemax={100} aria-valuenow={groupPct}>
-          <i style={{ width: `${groupPct}%` }} />
-        </div>
-      ) : total !== null && at >= 1 && (
-        <div className="imp-bar" role="progressbar" aria-label="읽은 쪽" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
-          <i style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
-        </div>
-      )}
     </div>
   );
 }
