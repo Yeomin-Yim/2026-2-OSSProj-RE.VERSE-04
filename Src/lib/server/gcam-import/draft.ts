@@ -1,6 +1,7 @@
 // 거캠 회고록 가져오기: OCR 결과 → 프로젝트·노트 초안.
 // 상대 경로로 불러온다: 터미널 시험 스크립트(node)에서도 그대로 쓰기 위해서.
 
+import { canonicalSubjects } from "../../core/gcam-import/subjects.ts";
 import { checkAssignment, parseSessions, resolveAssignment, type GcamUnit, type Session } from "../../core/gcam-import/gcam.ts";
 import type { Usage } from "../openai.ts";
 import { CLASS_SUBJECTS, groupSessions, type ExistingProject } from "./group.ts";
@@ -87,6 +88,10 @@ export async function buildDraft(units: GcamUnit[], existing: ExistingProject[],
     general_project_id: existing.find((p) => p.title.trim() === GENERAL_PROJECT)?.id ?? null,
     excluded: [{ unit_ids: dropped, reason: "머리글·빈 칸·마지막 수정" }],
   };
+
+  // ⓪ 과목 이름표 OCR 흔들림 바로잡기 (글맬랩·글랩랩 → 글말랩, D102)
+  const fixSubject = canonicalSubjects(sessions.flatMap((s) => (s.subject ? [s.subject] : [])), existing.map((p) => p.title));
+  for (const s of sessions) if (s.subject && fixSubject.has(s.subject)) s.subject = fixSubject.get(s.subject)!;
 
   // ① 과목 칸 → 과목 프로젝트
   for (const s of sessions.filter((s) => s.subject)) {

@@ -105,6 +105,20 @@ export async function importNoteText(recordId: string) {
   });
 }
 
+/** 결과 창에서 프로젝트를 펼쳤을 때: 이번 가져오기로 그 프로젝트에 들어간 노트 (D102). 내 기록만(RLS) */
+export async function importProjectNotes(importId: string, projectId: string) {
+  const { supabase } = await requireUser();
+  return attempt(async () => {
+    const { data: imp, error } = await supabase.from("imports").select("result:draft->result").eq("id", importId).single();
+    if (error) throw new Error("가져오기를 찾지 못했어요.");
+    const ids: string[] = (imp.result as { created_record_ids?: string[] } | null)?.created_record_ids ?? [];
+    if (!ids.length) return { notes: [] as { id: string; title: string; recorded_at: string | null }[] };
+    const { data, error: e } = await supabase.from("records").select("id, title, recorded_at").in("id", ids).eq("project_id", projectId).order("recorded_at", { ascending: true });
+    if (e) throw new Error("노트를 읽지 못했어요.");
+    return { notes: (data ?? []) as { id: string; title: string; recorded_at: string | null }[] };
+  });
+}
+
 /** 기다리는 동안 알려 준 이번 학기 프로젝트 이름 (D100) */
 export async function setImportHints(id: string, hints: string[]) {
   const { supabase } = await requireUser();

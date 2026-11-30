@@ -7,6 +7,8 @@ interface Props {
   title?: string;
   wide?: boolean;
   onClose: () => void;
+  /** false 면 바깥 누르기·Esc 로 닫히지 않는다 (× 로만). 정리 결과를 보는 중처럼 실수로 닫히면 안 될 때 */
+  dismissible?: boolean;
   children: React.ReactNode;
 }
 
@@ -15,7 +17,7 @@ interface Props {
  * body 바로 아래에 그린다(포털): 부모에 transform·애니메이션이 있으면 position:fixed 가 화면이 아니라 그 부모 기준이 되어
  * 팝업이 지금 보고 있는 화면 가운데가 아닌 위·아래에 뜨기 때문.
  */
-export function Modal({ title, wide, onClose, children }: Props) {
+export function Modal({ title, wide, onClose, children, dismissible = true }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const pressedOutside = useRef(false);
   const titleId = useId();
@@ -23,6 +25,8 @@ export function Modal({ title, wide, onClose, children }: Props) {
   useEffect(() => { setMounted(true); }, []);
   // onClose 가 렌더링마다 새로 만들어져도 리스너를 다시 달지 않도록 최신 값을 ref 로 들고 있는다
   const close = useRef(onClose);
+  const dismissRef = useRef(dismissible);
+  useEffect(() => { dismissRef.current = dismissible; }, [dismissible]);
   useEffect(() => {
     close.current = onClose;
   }, [onClose]);
@@ -34,7 +38,7 @@ export function Modal({ title, wide, onClose, children }: Props) {
     (first ?? box.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
       // 모달이 겹쳐 있으면 가장 위의 것만 닫는다
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || !dismissRef.current) return;
       const overlays = document.querySelectorAll(".overlay");
       if (overlays[overlays.length - 1] === box.current?.parentElement) close.current();
     };
@@ -47,7 +51,7 @@ export function Modal({ title, wide, onClose, children }: Props) {
     <div
       className="overlay"
       onMouseDown={(e) => (pressedOutside.current = e.target === e.currentTarget)}
-      onClick={(e) => e.target === e.currentTarget && pressedOutside.current && onClose()}
+      onClick={(e) => dismissible && e.target === e.currentTarget && pressedOutside.current && onClose()}
     >
       <div
         ref={box}

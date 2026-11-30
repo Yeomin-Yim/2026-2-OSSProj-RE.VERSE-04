@@ -24,7 +24,7 @@ interface Props {
 }
 
 /** 자료 목록: 제목 · 유형 · 날짜 (본문은 자료를 눌러 연 창에서, D035). 한 줄마다 ⋮ 메뉴(내용 보기 · 결과물 표시 · 다른 프로젝트로 옮기기 · 삭제)가 있다. */
-export function NoteList({ records, empty, userName, projects, openId }: Props) {
+export function NoteList({ records, empty, projects, openId }: Props) {
   const { pending, run } = useAction();
   const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null);
   const stopAccept = useRef<(() => void) | null>(null);
@@ -107,7 +107,7 @@ export function NoteList({ records, empty, userName, projects, openId }: Props) 
               {r.title}
               {r.is_result && <span className="tag-result">결과물</span>}
             </b>
-            <small>{ymd(r.recorded_at)} · {userName}{r.has_file ? " · 원본 파일" : ""}</small>
+            <small>{ymd(r.recorded_at)}{r.has_file ? " · 원본 파일" : ""}</small>
           </button>
           <span className="type">{kindLabel(r.kind)}</span>
           <button className="icon-btn" aria-label={`${r.title} 메뉴`} aria-haspopup="menu" aria-expanded={menu?.id === r.id} onClick={(e) => openMenu(e, r.id)}>

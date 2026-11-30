@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  answerImportAsk, discardImport, getActiveImport, importNoteText, setImportHints, markImportSeen, pollImport, runImportInBackground, saveReadyImport, startImport, undoImport,
+  answerImportAsk, discardImport, getActiveImport, importNoteText, importProjectNotes, setImportHints, markImportSeen, pollImport, runImportInBackground, saveReadyImport, startImport, undoImport,
 } from "@/app/(app)/projects/importActions";
 import type { ImportBrief } from "@/lib/server/gcam-import/import";
 import type { ImportResult } from "@/lib/server/gcam-import/draft";
@@ -185,7 +185,7 @@ export function ImportModal({ onClose }: Props) {
   };
 
   return (
-    <Modal title="거캠 회고록 가져오기" onClose={close}>
+    <Modal title="거캠 회고록 가져오기" onClose={close} dismissible={phase.k !== "result" && phase.k !== "reading" && phase.k !== "uploading"}>
       {(phase.k === "uploading" || phase.k === "reading" || phase.k === "error") && <Steps phase={phase} view={brief} uploaded={!!id} />}
 
       {/* ───── 파일 고르기 */}
@@ -216,7 +216,6 @@ export function ImportModal({ onClose }: Props) {
         <>
           {id && <HintBox importId={id} />}
           <div className="imp-bg" role="status">
-            <b>다 올렸어요! 이제 기다리지 않아도 돼요.</b>
             <p>창을 닫고 다른 걸 해도 끝까지 읽고 정리해 둘게요. 다 되면 화면 오른쪽 아래에서 알려 드려요.</p>
           </div>
           {stopAsk ? (
@@ -256,6 +255,7 @@ export function ImportModal({ onClose }: Props) {
       {/* ───── 결과 한 장 */}
       {phase.k === "result" && id && (
         <ResultView
+          importId={id}
           result={phase.result}
           busy={busy}
           onOpen={(pid) => { void finish(); router.push(`/projects/${pid}`); }}
@@ -374,9 +374,60 @@ function AskNote({ recordId, title }: { recordId: string; title: string }) {
   );
 }
 
+/** 결과의 프로젝트 한 줄: 누르면 이번에 들어간 노트가 펼쳐지고, 노트를 누르면 내용이 보인다 (D102) */
+function ProjectRow({ importId, p, onOpen }: { importId: string; p: ImportResult["projects"][number]; onOpen: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [notes, setNotes] = useState<{ id: string; title: string; recorded_at: string | null }[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next && notes === null && !failed) void importProjectNotes(importId, p.id).then((r) => (r.ok ? setNotes(r.notes) : setFailed(true)), () => setFailed(true));
+  }
+  return (
+    <div className={"imp-proj" + (open ? " open" : "")}>
+      <button className="imp-proj-row" aria-expanded={open} onClick={toggle}>
+        <i className="sq" />
+        <span>{p.title || "(이름 없음)"}{p.isNew && !p.classLike && <em>새 프로젝트</em>}</span>
+        <small>노트 {p.notes}</small>
+        <Icon name={open ? "chevD" : "chevR"} />
+      </button>
+      {open && (
+        <div className="imp-proj-notes">
+          {failed ? <p className="imp-fine">노트를 불러오지 못했어요.</p>
+            : notes === null ? <p className="imp-fine">불러오는 중…</p>
+            : notes.length ? notes.map((n) => <NoteLine key={n.id} id={n.id} title={n.title} date={n.recorded_at} />)
+            : <p className="imp-fine">이번에 새로 들어간 노트는 없어요.</p>}
+          <button type="button" className="imp-proj-open" onClick={onOpen}>프로젝트에서 보기<Icon name="chevR" /></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 펼친 프로젝트 안의 노트 한 줄: 누르면 내용 */
+function NoteLine({ id, title, date }: { id: string; title: string; date: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | null>(null);
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next && text === null) void importNoteText(id).then((r) => setText(r.ok ? r.text : "내용을 불러오지 못했어요."), () => setText("내용을 불러오지 못했어요."));
+  }
+  return (
+    <div className="imp-nl">
+      <button type="button" className="imp-nl-row" aria-expanded={open} onClick={toggle}>
+        <span>{title}</span>
+        {date && <small>{date.slice(5, 10).replace("-", ".")}</small>}
+      </button>
+      {open && <div className="imp-nl-body">{text ?? "불러오는 중…"}</div>}
+    </div>
+  );
+}
+
 /** 결과 한 장 (D039): 어디에 몇 개 들어갔는지 · 확인할 노트 2개씩 · 되돌리기 */
-function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
-  result: ImportResult; busy: boolean;
+function ResultView({ importId, result, busy, onOpen, onAnswer, onUndo, onDone }: {
+  importId: string; result: ImportResult; busy: boolean;
   onOpen: (projectId: string) => void; onAnswer: (recordId: string, projectId: string) => void; onUndo: () => void; onDone: () => void;
 }) {
   const [undoAsk, setUndoAsk] = useState(false);
@@ -432,13 +483,9 @@ function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
         // 팀·개인주제 프로젝트가 주인공. 과목·일반 활동은 한 줄로 접는다 (D045)
         const main = result.projects.filter((p) => !p.classLike);
         const cls = result.projects.filter((p) => p.classLike);
+        // 누르면 창 안에서 펼쳐 이번에 들어간 노트를 본다 — 창이 닫히거나 화면이 넘어가지 않게 (D102)
         const row = (p: ImportResult["projects"][number]) => (
-          <button key={p.id} className="imp-proj-row" onClick={() => guard(() => onOpen(p.id))}>
-            <i className="sq" />
-            <span>{p.title || "(이름 없음)"}{p.isNew && !p.classLike && <em>새 프로젝트</em>}</span>
-            <small>노트 {p.notes}</small>
-            <Icon name="chevR" />
-          </button>
+          <ProjectRow key={p.id} importId={importId} p={p} onOpen={() => guard(() => onOpen(p.id))} />
         );
         return (
           <section aria-label="정리된 곳">
