@@ -1,11 +1,12 @@
 // 거캠 회고록 가져오기: 업로드 → OCR(끊겨도 이어서) → 묶기 → 확정 저장.
 // 진행 상태는 imports 표 한 행에 있다 (supabase/migrations/0006_imports.sql). 화면이 쓰는 형식은 README.md 참고.
 
-import { hash, noteText, parseSessions, sourceKeys, type GcamUnit } from "@/lib/core/index.ts";
+import { hash, nearlySame, noteText, textSimilarity, parseSessions, placeUnsure, sourceKeys, type AskSeed, type GcamUnit } from "@/lib/core/index.ts";
 import type { Db } from "../auth";
 import { createProject } from "../projects/projects";
-import { createRecord, updateRecordText } from "../projects/records";
-import { GENERAL_PROJECT, buildDraft, type Draft } from "./draft";
+import { createRecord, deleteRecord, moveRecord, updateRecordText } from "../projects/records";
+import { deleteProject } from "../projects/projects";
+import { GENERAL_PROJECT, buildDraft, type Draft, type ImportResult } from "./draft";
 import { ocrPages, pageCount, type OcrUnit } from "./ocr";
 
 const BUCKET = "records";
@@ -28,9 +29,31 @@ export interface ImportView {
   draft: Draft | null;
   /** 노트 본문 미리보기용. noteText(units, note.unit_ids) */
   units: GcamUnit[];
+  /** 마지막으로 진행된 때. 백그라운드 일꾼이 멈췄는지 판단한다 (D038) */
+  updated_at: string;
 }
 
-const VIEW_COLUMNS = "id, file_name, status, page_count, pages_done, draft, units";
+const VIEW_COLUMNS = "id, file_name, status, page_count, pages_done, draft, units, updated_at";
+
+/** 진행 칩용 가벼운 모양 (units·draft 는 크니까 빼고) */
+export interface ImportBrief {
+  id: string;
+  file_name: string;
+  status: ImportStatus;
+  page_count: number | null;
+  pages_done: number;
+  updated_at: string;
+  /** 저장한 뒤의 결과 (D039) */
+  result: ImportResult | null;
+  /** 이 버전에서 만든 초안인지 (아니면 예전 초안: 학생이 저장/버리기) */
+  auto: boolean | null;
+}
+const BRIEF_COLUMNS = "id, file_name, status, page_count, pages_done, updated_at, result:draft->result, auto:draft->auto";
+
+/** 백그라운드 한 번에 쓰는 시간. 함수 한도(300초) 안에서 끝내고, 남은 일은 다음 kick 이 잇는다 */
+const RUN_BUDGET_MS = 250_000;
+
+export { isImportStale as isStale } from "@/lib/core/index.ts";
 
 /** 가져오기 한 건을 만들고, 브라우저가 PDF를 직접 올릴 주소를 돌려준다 (서버 액션 본문 한도 1MB를 피한다). */
 export async function startImport(db: Db, userId: string, fileName: string) {
@@ -41,6 +64,62 @@ export async function startImport(db: Db, userId: string, fileName: string) {
   const { data, error: urlError } = await db.storage.from(BUCKET).createSignedUploadUrl(path);
   if (urlError) throw new Error(urlError.message);
   return { id, uploadUrl: data.signedUrl };
+}
+
+/** 내 가져오기 중 아직 저장하지 않은 가장 최근 한 건 (진행 칩 · 이어서 열기). 7일이 지난 것은 잊는다 */
+export async function activeImport(db: Db): Promise<ImportBrief | null> {
+  const since = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
+  const { data, error } = await db
+    .from("imports")
+    .select(BRIEF_COLUMNS)
+    .in("status", ["reading", "ready", "saving", "saved"])
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const b = (data as ImportBrief | null) ?? null;
+  // 저장까지 끝났고 학생이 결과를 봤거나 되돌렸으면 더 보여 줄 것이 없다
+  if (b?.status === "saved" && (!b.result || b.result.seen || b.result.undone)) return null;
+  return b;
+}
+
+export async function getBrief(db: Db, id: string): Promise<ImportBrief> {
+  const { data, error } = await db.from("imports").select(BRIEF_COLUMNS).eq("id", id).single();
+  if (error) throw new Error(error.message);
+  return data as ImportBrief;
+}
+
+/** 시작 전에 바로 알 수 있는 실패(쪽 수 한도·PDF 아님)를 확인한다. 학생에게 그 자리에서 알려 주기 위해 */
+export async function checkImportFile(db: Db, id: string) {
+  const { data: row, error } = await db.from("imports").select("file_path, page_count").eq("id", id).single();
+  if (error) throw new Error(error.message);
+  if (row.page_count) return;
+  const pdf = await download(db, row.file_path);
+  let total: number;
+  try { total = await pageCount(pdf); } catch { throw new Error("PDF를 열 수 없어요. '거캐머의 하루'에서 내려받은 PDF가 맞는지 확인해 주세요."); }
+  if (total > MAX_PAGES) throw new Error(`${MAX_PAGES}쪽까지 가져올 수 있어요. (이 파일은 ${total}쪽)`);
+  await db.from("imports").update({ page_count: total }).eq("id", id).is("page_count", null);
+}
+
+/**
+ * 백그라운드 일꾼 (D038): ready 가 되거나 시간 예산을 다 쓸 때까지 stepImport 를 반복한다.
+ * 실패하면 조용히 멈춘다 — 행은 reading 으로 남고, updated_at 이 오래되면 진행 칩이 kick 으로 다시 돌린다.
+ */
+export async function runImport(db: Db, id: string, budgetMs = RUN_BUDGET_MS) {
+  const until = Date.now() + budgetMs;
+  try {
+    for (;;) {
+      const v = await stepImport(db, id);
+      if (v.status === "ready" && v.draft?.auto) { await autoSave(db, id); return "saved"; }
+      if (v.status !== "reading") return v.status;
+      // 남은 시간이 한 단계(읽기 ≈ 25초, 묶기 ≈ 50초)보다 적으면 다음 kick 에 넘긴다
+      if (until - Date.now() < 70_000) return "reading";
+    }
+  } catch (e) {
+    console.error("거캠 가져오기 백그라운드 중단:", id, e);
+    return "stalled";
+  }
 }
 
 export async function getImport(db: Db, id: string): Promise<ImportView> {
@@ -93,7 +172,9 @@ export async function stepImport(db: Db, id: string): Promise<ImportView> {
   const units: GcamUnit[] = (row.units as OcrUnit[])
     .toSorted((a, b) => a.page - b.page) // 같은 쪽 안의 순서는 유지된다 (stable sort)
     .map((u, i) => ({ id: `U${String(i + 1).padStart(4, "0")}`, ...u }));
-  const { draft, usage } = await buildDraft(units, await existingProjects(db));
+  const built = await buildDraft(units, await existingProjects(db));
+  const draft: Draft = { ...built.draft, auto: true }; // 검토 없이 자동 저장할 초안 (D039)
+  const usage = built.usage;
   const { error: saveError } = await db
     .from("imports")
     .update({ status: "ready", units, draft, usage: [...row.usage, ...usage] })
@@ -112,7 +193,7 @@ export async function stepImport(db: Db, id: string): Promise<ImportView> {
  *     이미 있는 기록은 프로젝트를 옮기지 않는다 (학생이 옮겨 둔 것을 되돌리지 않기 위해)
  * 노트 본문은 서버에 저장된 OCR 원문으로 만든다. 화면이 보낸 것은 제목·날짜·묶음(unit_ids)뿐이다.
  */
-export async function confirmImport(db: Db, id: string, draft: Draft) {
+export async function confirmImport(db: Db, id: string, draft: Draft, asks: AskSeed[] = []) {
   // 잠금: ready → saving. 저장 중 서버가 죽어 saving 에 멈췄으면 5분 뒤 다시 허용
   const stale = new Date(Date.now() - 5 * 60_000).toISOString();
   const { data: row, error } = await db
@@ -138,13 +219,13 @@ export async function confirmImport(db: Db, id: string, draft: Draft) {
     }
 
     const targets = [
-      ...draft.projects.flatMap((p) => p.notes.map((n) => ({ ...n, project: { id: p.existing_project_id, title: p.title } }))),
-      ...draft.unassigned.map((n) => ({ ...n, project: { id: draft.general_project_id, title: GENERAL_PROJECT } })),
+      ...draft.projects.flatMap((p) => p.notes.map((n) => ({ ...n, cls: p.origin === "subject", project: { id: p.existing_project_id, title: p.title } }))),
+      ...draft.unassigned.map((n) => ({ ...n, cls: true, project: { id: draft.general_project_id, title: GENERAL_PROJECT } })),
     ];
     const keys = sourceKeys(parseSessions(units).sessions, targets.map((t) => t.unit_ids));
     const { data: saved, error: keyError } = await db
       .from("records")
-      .select("id, source_key, source_hash, current_version, record_versions ( version, body_hash )")
+      .select("id, project_id, source_key, source_hash, current_version, record_versions ( version, body_hash, raw_text )")
       .in("source_key", keys.filter((k) => k !== null));
     if (keyError) throw new Error(keyError.message);
     const byKey = new Map(saved.map((r) => [r.source_key, r]));
@@ -162,45 +243,93 @@ export async function confirmImport(db: Db, id: string, draft: Draft) {
     }
     // 마지막 노트가 한 달 넘게 지난 프로젝트는 '완료'로 만든다 (지난 학기 회고록을 올린 경우)
     const done = (to?: string) => !!to && Date.now() - Date.parse(to) > 30 * 86_400_000;
+    const createdProjects: string[] = [];
     const resolve = async ({ id: existingId, title }: { id: string | null; title: string }) => {
       const found = mine.find((p) => p.id === existingId) ?? mine.find((p) => p.title.trim() === title.trim());
       if (found) return found.id;
       const when = span.get(existingId ?? title.trim());
       const created = { id: await createProject(db, { title: title.trim(), topic: "", start_date: when?.from ?? null, end_date: when?.to ?? null, status: done(when?.to) ? "done" : "active" }), title };
       mine.push(created);
+      createdProjects.push(created.id);
       return created.id;
     };
 
     const count = { created: 0, updated: 0, unchanged: 0, kept: 0 };
-    for (const [i, t] of targets.entries()) {
+    const createdIds: string[] = [];
+    const updatedFrom: { id: string; version: number; hash: string | null }[] = []; // 되돌리기용: 갱신 전 버전
+    const recordOf = new Map<string, string>(); // 첫 칸 → 기록 id (확인할 노트 찾기)
+    const perProject = new Map<string, number>();
+    const bump = (pid: string) => perProject.set(pid, (perProject.get(pid) ?? 0) + 1);
+    const classLike = new Set<string>(); // 과목·일반 활동 프로젝트 (결과 창에서 한 줄로 접는다, D045)
+    // 새 노트가 들어갈 프로젝트를 먼저 정한다(만들기 포함, 순서대로 — 같은 새 프로젝트를 두 번 만들지 않게)
+    const plan = targets.map((t, i) => {
       const text = noteText(units, t.unit_ids);
-      const existing = keys[i] ? byKey.get(keys[i]) : undefined;
+      const found = keys[i] ? byKey.get(keys[i]) : undefined;
+      // 같은 칸(날짜·시간·순서) 키인데 글이 전혀 다르면 다른 노트다 — 다른 학생의 같은 날 회고록 등.
+      // 덮어쓰지 않고 새 노트로 둔다(키 없이: 같은 키는 하나만 가질 수 있다) (D039, 시험 중 실제로 25개를 덮어쓴 일이 있었다)
+      const foreign = !!found && textSimilarity(text, found.record_versions.find((v) => v.version === found.current_version)?.raw_text ?? "") < 0.5;
+      return { t, i, text, foreign, existing: foreign ? undefined : found, pid: null as string | null };
+    });
+    for (const p of plan) if (!p.existing) p.pid = await resolve(p.t.project);
+
+    // 저장은 6개씩 동시에 (29개 하나씩 24초 → 수 초, D045)
+    const work = async ({ t, i, text, foreign, existing, pid }: (typeof plan)[number]) => {
       if (existing) {
-        const current = existing.record_versions.find((v) => v.version === existing.current_version)?.body_hash;
+        recordOf.set(t.unit_ids[0], existing.id);
+        bump(existing.project_id);
+        if (t.cls) classLike.add(existing.project_id);
+        const cur = existing.record_versions.find((v) => v.version === existing.current_version);
+        const current = cur?.body_hash;
         if (current !== existing.source_hash) count.kept++; // 학생이 앱에서 고친 노트: 건드리지 않는다
-        else if (hash(text) === existing.source_hash) count.unchanged++;
+        // 같은 회고록을 다시 읽으면 OCR 이 글자 몇 개를 다르게 읽는다. 그 정도는 같은 글로 보고 새 버전을 만들지 않는다 (D039)
+        else if (hash(text) === existing.source_hash || nearlySame(text, cur?.raw_text ?? "")) count.unchanged++;
         else {
           await updateRecordText(db, existing.id, text);
+          updatedFrom.push({ id: existing.id, version: existing.current_version, hash: existing.source_hash });
           const { error: hashError } = await db.from("records").update({ source_hash: hash(text) }).eq("id", existing.id);
           if (hashError) throw new Error(hashError.message);
           count.updated++;
         }
-      } else {
-        await createRecord(db, {
-          project_id: await resolve(t.project),
-          kind: "reflection",
-          title: t.title.trim(),
-          text,
-          recorded_at: t.date ?? undefined,
-          source_key: keys[i] ?? undefined,
-        });
-        count.created++;
+        return;
       }
-    }
+      const rid = await createRecord(db, {
+        project_id: pid!,
+        kind: "reflection",
+        title: t.title.trim(),
+        text,
+        recorded_at: t.date ?? undefined,
+        source_key: foreign ? undefined : keys[i] ?? undefined,
+      });
+      createdIds.push(rid);
+      recordOf.set(t.unit_ids[0], rid);
+      bump(pid!);
+      if (t.cls) classLike.add(pid!);
+      count.created++;
+    };
+    const queue = [...plan];
+    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => {
+      for (let job = queue.shift(); job; job = queue.shift()) await work(job);
+    }));
 
-    const { error: doneError } = await db.from("imports").update({ status: "saved", draft }).eq("id", id);
+    // 결과 (D039): 결과 창 · 확인할 노트 · 되돌리기
+    const titleOf = (pid: string) => mine.find((p) => p.id === pid)?.title ?? "";
+    const idOf = (title: string) => (title.trim() === GENERAL_PROJECT ? mine.find((p) => p.title.trim() === GENERAL_PROJECT)?.id : mine.find((p) => p.title.trim() === title.trim())?.id);
+    const result: ImportResult = {
+      ...count,
+      projects: [...perProject].map(([pid, notes]) => ({ id: pid, title: titleOf(pid), notes, isNew: createdProjects.includes(pid), classLike: classLike.has(pid) })).sort((a, b) => b.notes - a.notes),
+      asks: asks.flatMap((a) => {
+        const rid = recordOf.get(a.unit);
+        if (!rid) return [];
+        const options = a.options.flatMap((t) => { const pid = idOf(t); return pid ? [{ id: pid, title: t }] : []; });
+        return options.length > 1 ? [{ record_id: rid, title: a.title, question: a.question, current: options[0].id, options }] : [];
+      }),
+      created_record_ids: createdIds,
+      created_project_ids: createdProjects,
+      updated_from: updatedFrom,
+    };
+    const { error: doneError } = await db.from("imports").update({ status: "saved", draft: { ...draft, result } }).eq("id", id);
     if (doneError) throw new Error(doneError.message);
-    return count;
+    return { ...count, result };
   } catch (e) {
     await db.from("imports").update({ status: "ready" }).eq("id", id);
     throw e;
@@ -227,4 +356,82 @@ async function download(db: Db, path: string) {
   const { data, error } = await db.storage.from(BUCKET).download(path);
   if (error) throw new Error("PDF를 찾지 못했어요. 다시 올려 주세요.");
   return new Uint8Array(await data.arrayBuffer());
+}
+
+// ───────── 자동 저장 이후 (D039) ─────────
+
+/** 다 읽은 초안을 검토 없이 저장한다. 애매한 노트는 placeUnsure 로 자리를 정하고 '확인할 노트'로 남긴다 */
+export async function autoSave(db: Db, id: string) {
+  const { data, error } = await db.from("imports").select("status, draft").eq("id", id).single();
+  if (error) throw new Error(error.message);
+  // saving 에 멈춘 것은 confirmImport 의 잠금이 5분 뒤 다시 허용한다
+  if ((data.status !== "ready" && data.status !== "saving") || !data.draft) return null;
+  const placed = placeUnsure(data.draft as Draft);
+  return confirmImport(db, id, placed.draft as Draft, placed.asks);
+}
+
+async function readResult(db: Db, id: string): Promise<{ draft: Draft; result: ImportResult }> {
+  const { data, error } = await db.from("imports").select("status, draft").eq("id", id).single();
+  if (error) throw new Error(error.message);
+  const draft = data.draft as Draft | null;
+  if (data.status !== "saved" || !draft?.result) throw new Error("아직 저장되지 않은 가져오기예요.");
+  return { draft, result: draft.result };
+}
+async function writeResult(db: Db, id: string, draft: Draft, result: ImportResult) {
+  const { error } = await db.from("imports").update({ draft: { ...draft, result } }).eq("id", id);
+  if (error) throw new Error(error.message);
+}
+
+/** 확인할 노트에 답: 고른 프로젝트로 옮긴다 */
+export async function answerAsk(db: Db, id: string, recordId: string, projectId: string) {
+  const { draft, result } = await readResult(db, id);
+  const ask = result.asks.find((a) => a.record_id === recordId);
+  if (!ask) throw new Error("이미 답한 노트예요.");
+  if (!ask.options.some((o) => o.id === projectId)) throw new Error("고를 수 없는 프로젝트예요.");
+  if (projectId !== ask.current) await moveRecord(db, recordId, projectId);
+  await writeResult(db, id, draft, { ...result, asks: result.asks.map((a) => (a.record_id === recordId ? { ...a, current: projectId, answered: true } : a)) });
+}
+
+/** 결과를 봤다 (칩을 내린다) */
+export async function markSeen(db: Db, id: string) {
+  const { draft, result } = await readResult(db, id);
+  if (!result.seen) await writeResult(db, id, draft, { ...result, seen: true });
+}
+
+/**
+ * 되돌리기: 이번에 새로 만든 노트와, 그래서 비게 된 새 프로젝트만 지운다.
+ * 원래 있던 기록·이번에 갱신만 된 기록·학생이 고친 노트는 건드리지 않는다.
+ */
+export async function undoImport(db: Db, id: string) {
+  const { draft, result } = await readResult(db, id);
+  if (result.undone) return result;
+  for (const rid of result.created_record_ids) await deleteRecord(db, rid);
+  // 이번에 갱신한 노트는 갱신 전 버전으로 (새로 생긴 버전 행은 지운다. 그 뒤에 학생이 또 고쳤으면 건드리지 않는다)
+  for (const u of result.updated_from ?? []) {
+    const { data: rec, error: recError } = await db.from("records").select("current_version").eq("id", u.id).maybeSingle();
+    if (recError) throw new Error(recError.message);
+    if (!rec || rec.current_version !== u.version + 1) continue;
+    const { error: e1 } = await db.from("records").update({ current_version: u.version, source_hash: u.hash }).eq("id", u.id);
+    if (e1) throw new Error(e1.message);
+    const { error: e2 } = await db.from("record_versions").delete().eq("record_id", u.id).gt("version", u.version);
+    if (e2) throw new Error(e2.message);
+  }
+  for (const pid of result.created_project_ids) {
+    const { count, error } = await db.from("records").select("id", { count: "exact", head: true }).eq("project_id", pid);
+    if (error) throw new Error(error.message);
+    if (!count) await deleteProject(db, pid);
+  }
+  const next = { ...result, undone: true, seen: true };
+  await writeResult(db, id, draft, next);
+  return next;
+}
+
+/** 예전에 읽어 두고 저장하지 않은 가져오기를 버린다 (원본 PDF 도 지움) */
+export async function discardImport(db: Db, id: string) {
+  const { data, error } = await db.from("imports").select("status, file_path").eq("id", id).single();
+  if (error) throw new Error(error.message);
+  if (data.status === "saved" || data.status === "saving") throw new Error("이미 저장한 가져오기는 되돌리기를 써 주세요.");
+  await db.storage.from(BUCKET).remove([data.file_path]).catch(() => undefined);
+  const { error: delError } = await db.from("imports").delete().eq("id", id);
+  if (delError) throw new Error(delError.message);
 }

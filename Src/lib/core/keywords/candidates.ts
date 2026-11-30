@@ -12,17 +12,30 @@ export interface Candidate {
   /** 나온 문장 ID (등장 순서) */
   sids: string[];
   count: number;
+  /** 나온 기록 수 (문장 ID 의 'N12·V2' 부분으로 센다, D060) */
+  records?: number;
+  /** 기록마다 최대 3번까지만 센 횟수: 긴 문서 하나가 순위를 독차지하지 않게 (D060) */
+  capped?: number;
+}
+
+/** 문장 ID "N12·V2·S5" → 기록 "N12·V2". 형식이 다르면 문장 하나를 기록 하나로 본다 */
+export const recordOfSid = (sid: string) => sid.replace(/·S\d+$/u, "");
+const PER_RECORD_CAP = 3;
+
+/** 학생 기록용 순위: 여러 기록에 나온 말 → 기록마다 3번까지 센 횟수 → 처음 나온 순서 (D060) */
+export function byRecordRank<T extends Pick<Candidate, "count" | "records" | "capped">>(a: T, b: T): number {
+  return (b.records ?? 0) - (a.records ?? 0) || (b.capped ?? b.count) - (a.capped ?? a.count);
 }
 
 /** 뜻이 거의 없는 말. 여기에 걸리면 AI 에 보내지 않고 버린다 (사람이 관리하는 유일한 목록, 짧게 유지) */
 export const STOPWORDS = new Set([
   "이번", "저번", "다음", "처음", "마지막", "오늘", "어제", "내일", "이후", "이전", "당시", "요즘",
-  "진행", "관련", "활동", "프로젝트", "내용", "부분", "정도", "경우", "때문", "생각", "느낌", "사람", "우리", "저희",
+  "진행", "관련", "활동", "내용", "부분", "정도", "경우", "때문", "생각", "느낌", "사람", "우리", "저희",
   "모두", "각자", "서로", "하나", "가지", "여러", "다양", "통해", "위해", "대한", "대해", "같은", "다른", "모든",
   "그리고", "그래서", "하지만", "그런데", "또한", "그러나", "그냥", "정말", "너무", "매우", "아주", "조금", "많이",
   "이것", "그것", "저것", "여기", "거기", "이런", "그런", "저런", "어떤", "무엇", "누구", "언제", "어디",
   "시간", "이야기", "부탁", "확인", "준비", "시작", "마무리", "정리", "결정", "계획",
-  "내가", "제가", "나는", "저는", "우리가", "우리는", "팀원", "팀원들", "아닌", "아니라", "따라", "위주", "실제", "기반", "자신", "본인",
+  "내가", "제가", "나는", "저는", "우리가", "우리는", "팀원들", "아닌", "아니라", "따라", "위주", "실제", "기반", "자신", "본인",
   "대해서", "위해서", "대하여", "위하여", "관하여", "관한", "위한", "통한", "따른", "의한", "인한", "이러", "각종", "기타", "가장", "전반", "필요", "중요", "바탕", "토대",
 ]);
 
@@ -135,7 +148,7 @@ const MODIFIER = /..적$/u;
 const COUNTER_GLUE = /(\d)(형|회|차|학년|기|단계|번째|개|명|월|일|주|시간|분|년|학기|조)(?=[가-힣]{2})/gu;
 export const splitCounters = (text: string) => text.normalize("NFC").replace(COUNTER_GLUE, "$1$2 ");
 
-export function extractCandidates(input: Pick<Sentence, "sid" | "text">[], max = MAX_CANDIDATES): Candidate[] {
+export function extractCandidates(input: Pick<Sentence, "sid" | "text">[], max = MAX_CANDIDATES, opts: { byRecord?: boolean } = {}): Candidate[] {
   const sentences = input.map((s) => ({ sid: s.sid, text: splitCounters(s.text) }));
   // 조사 없이 단독으로 나온 말 (애매한 조사를 뗄지 판단하는 데 쓴다)
   const bare = new Set<string>();
@@ -169,10 +182,16 @@ export function extractCandidates(input: Pick<Sentence, "sid" | "text">[], max =
     }
   }
 
-  const order = [...found.values()];
+  // 기록 수·기록당 상한 횟수. sids 는 문장마다 한 번씩만 담기므로 '그 기록에서 이 말이 나온 문장 수'를 센다 (D060)
+  const order = [...found.values()].map((c) => {
+    const byRec = new Map<string, number>();
+    for (const sid of c.sids) byRec.set(recordOfSid(sid), (byRec.get(recordOfSid(sid)) ?? 0) + 1);
+    const capped = [...byRec.values()].reduce((n, k) => n + Math.min(k, PER_RECORD_CAP), 0);
+    return Object.assign(c, { records: byRec.size, capped });
+  });
   return order
     .map((c, i) => ({ c, i }))
-    .sort((x, y) => y.c.count - x.c.count || x.i - y.i)
+    .sort((x, y) => (opts.byRecord ? byRecordRank(x.c, y.c) : y.c.count - x.c.count) || x.i - y.i)
     .slice(0, max)
     .map(({ c }) => c);
 }

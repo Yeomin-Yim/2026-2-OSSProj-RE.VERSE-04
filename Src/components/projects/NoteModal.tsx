@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { editRecord, openFile } from "@/app/(app)/projects/actions";
+import { docxPreview, editRecord, openFile, reextractFile } from "@/app/(app)/projects/actions";
+import { groupByPage } from "@/lib/core/sentences.ts";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useAction, useToast } from "@/components/ui/Toast";
-import { excerpt, kindLabel, ymd } from "./format";
+import { kindLabel, ymd } from "./format";
 import type { RecordView } from "./types";
 
 interface Props {
@@ -16,8 +17,9 @@ interface Props {
 }
 
 /**
- * 자료 내용 보기: 유형·날짜·버전 → 본문. '본문 수정'을 누르면 고칠 수 있다. 파일 자료는 원본을 열 수 있다.
- * 문장 분리 결과·태그는 DB 에 그대로 두고 화면에서만 보여 주지 않는다 (D007 · 그래프·추천·포트폴리오 근거로 계속 쓰인다).
+ * 자료 내용 보기: 유형·날짜·버전 → 본문. '본문 수정'을 누르면 고칠 수 있다.
+ * PDF·DOCX 자료는 원본을 먼저 보여 주고, 파일에서 읽은 글은 '분석에 쓰인 글' 탭에 쪽별로 둔다 (D061).
+ * 태그는 DB 에 그대로 두고 화면에서만 보여 주지 않는다 (D007 · 그래프·추천·포트폴리오 근거로 계속 쓰인다).
  */
 export function NoteModal({ record, onClose, onMove }: Props) {
   const toast = useToast();
@@ -28,6 +30,21 @@ export function NoteModal({ record, onClose, onMove }: Props) {
   const [opening, setOpening] = useState(false);
 
   const isPhoto = record.kind === "photo" && record.has_file;
+  const doc = docKind(record.file_mime);
+  const [tab, setTab] = useState<"original" | "text">("original");
+  /** 원본에서 펼칠 쪽 ('분석에 쓰인 글'에서 쪽 번호를 누르면 바뀐다) */
+  const [page, setPage] = useState<number | null>(null);
+  const [docx, setDocx] = useState<{ html?: string; error?: string } | null>(null);
+
+  // DOCX 는 원본 탭을 처음 볼 때 서버에서 HTML 로 바꿔 받아 온다
+  useEffect(() => {
+    if (doc !== "docx" || tab !== "original" || docx) return;
+    let alive = true;
+    docxPreview(record.id)
+      .then((r) => alive && setDocx(r.ok ? { html: r.html } : { error: r.message }))
+      .catch(() => alive && setDocx({ error: "문서를 불러오지 못했어요." }));
+    return () => { alive = false; };
+  }, [doc, tab, docx, record.id]);
 
   // 사진은 열 때 미리보기 주소(1분 유효)를 받아 온다
   useEffect(() => {
@@ -80,7 +97,7 @@ export function NoteModal({ record, onClose, onMove }: Props) {
   }
 
   return (
-    <Modal title={record.title} onClose={onClose}>
+    <Modal title={record.title} onClose={onClose} wide={!!doc}>
       <div className="nv-meta">
         <span>{kindLabel(record.kind)}</span><i className="dot" />
         <span>{ymd(record.recorded_at)}</span><i className="dot" />
@@ -101,18 +118,35 @@ export function NoteModal({ record, onClose, onMove }: Props) {
         </div>
       )}
 
-      {/* 내용 미리보기: 원문 앞부분 (서버 요약이 없어 발췌 · "요약"이라 부르지 않음, D007) */}
-      {record.raw_text.trim().length > 160 && (
-        <div className="nv-preview">
-          <b>내용 미리보기</b>
-          <p>{excerpt(record, 160).text}</p>
-        </div>
-      )}
-      {record.raw_text ? (
+      {doc ? (
         <>
-          {record.raw_text.trim().length > 160 && <h4 className="nv-sub">전체 내용</h4>}
-          <div className="note-body">{record.raw_text}</div>
+          <div className="tabs nv-tabs" role="tablist">
+            <button role="tab" aria-selected={tab === "original"} className={tab === "original" ? "on" : ""} onClick={() => setTab("original")}>원본</button>
+            <button role="tab" aria-selected={tab === "text"} className={tab === "text" ? "on" : ""} onClick={() => setTab("text")}>분석에 쓰인 글</button>
+          </div>
+          {tab === "original" ? (
+            doc === "pdf" ? (
+              // 우리 서버 주소로 띄운다: 같은 출처라 만료·차단 문제가 없고 #page 로 쪽을 펼칠 수 있다. 쪽이 바뀌면 새로 연다
+              <iframe key={page ?? 0} className="nv-pdf" title={`${record.title} 원본`} src={`/api/records/${record.id}/file${page ? `#page=${page}` : ""}`} />
+            ) : docx?.html !== undefined ? (
+              docx.html ? <div className="nv-doc" dangerouslySetInnerHTML={{ __html: docx.html }} /> : <div className="empty-note">문서에 보여 줄 내용이 없어요.</div>
+            ) : docx?.error ? (
+              <div className="empty-note">{docx.error}</div>
+            ) : (
+              <div className="nv-loading"><span className="spinner" aria-hidden="true" />문서를 불러오는 중…</div>
+            )
+          ) : (
+            <AnalysisText
+              record={record}
+              canJump={doc === "pdf"}
+              onPage={(p) => { setPage(p); setTab("original"); }}
+              reread={doc === "pdf" ? { pending, run: () => run(() => reextractFile(record.id)) } : undefined}
+            />
+          )}
         </>
+      ) : record.raw_text ? (
+        // 본문만 보여 준다. 앞부분 '미리보기'는 바로 아래 본문과 겹쳐 지웠다 (D035)
+        <div className="note-body">{record.raw_text}</div>
       ) : (
         !isPhoto && (
           <div className="empty-note">
@@ -130,7 +164,7 @@ export function NoteModal({ record, onClose, onMove }: Props) {
         <button className="btn" onClick={() => setEditing(true)}>본문 수정</button>
         {record.has_file && (
           <button className="btn" disabled={opening} onClick={openOriginal}>
-            <Icon name="download" />{opening ? "여는 중…" : "원본 파일"}
+            <Icon name="download" />{opening ? "여는 중…" : doc ? "새 창으로 열기" : "원본 파일"}
           </button>
         )}
         {onMove && (
@@ -139,5 +173,61 @@ export function NoteModal({ record, onClose, onMove }: Props) {
         <button className="btn primary push" onClick={onClose}>닫기</button>
       </div>
     </Modal>
+  );
+}
+
+/** 원본을 화면 안에 보여 줄 수 있는 문서 종류 */
+function docKind(mime: string | null): "pdf" | "docx" | null {
+  if (mime === "application/pdf") return "pdf";
+  if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "docx";
+  return null;
+}
+
+/**
+ * 파일에서 읽어 분석(태그·연결·근거 문장)에 쓰는 글. 쪽 정보가 있으면 쪽별로 나누고, 쪽 번호를 누르면 원본의 그 쪽을 연다 (D061).
+ * 이미 올린 파일은 쪽 정보가 없어 한 덩어리로 보인다.
+ */
+function AnalysisText({ record, onPage, canJump, reread }: {
+  record: RecordView;
+  onPage: (page: number) => void;
+  canJump: boolean;
+  /** 쪽 정보가 없는 예전 PDF 를 원본에서 다시 읽기 */
+  reread?: { pending: boolean; run: () => void };
+}) {
+  const groups = groupByPage(record.sentences);
+  const paged = groups.some((g) => g.page !== null);
+  if (!record.raw_text && !paged) {
+    return <div className="empty-note">파일에서 글자를 찾지 못했어요 (스캔한 PDF 등). 원본은 &lsquo;원본&rsquo; 탭에서 볼 수 있어요.</div>;
+  }
+  return (
+    <>
+      <p className="hint nv-hint">파일에서 읽은 글이에요. 태그·연결 그래프·포트폴리오 근거로 쓰여요. 잘못 읽힌 곳은 &lsquo;본문 수정&rsquo;으로 고칠 수 있어요.</p>
+      {paged ? (
+        <div className="nv-pages">
+          {groups.map((g, i) => (
+            <section key={i} className="nv-page">
+              {g.page !== null && (
+                canJump ? (
+                  <button className="nv-pno" onClick={() => onPage(g.page!)} title="원본에서 이 쪽 보기">p.{g.page} · 원본 보기</button>
+                ) : (
+                  <span className="nv-pno">p.{g.page}</span>
+                )
+              )}
+              <div className="note-body">{g.text}</div>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <>
+          {reread && (
+            <div className="nv-reread">
+              <span>예전에 올린 파일이라 쪽·줄 구분 없이 읽혀 있어요.</span>
+              <button className="btn" disabled={reread.pending} onClick={reread.run}>{reread.pending ? "읽는 중…" : "원본에서 다시 읽기"}</button>
+            </div>
+          )}
+          <div className="note-body nv-scroll">{record.raw_text}</div>
+        </>
+      )}
+    </>
   );
 }

@@ -6,11 +6,16 @@ import { Topbar } from "@/components/shell/Topbar";
 import { ToastProvider } from "@/components/ui/Toast";
 import { getDisplayName, requireUser } from "@/lib/server/auth";
 import { listProjects } from "@/lib/server/projects";
+import { activeImport } from "@/lib/server/gcam-import/import";
+import { ImportChip } from "@/components/gcam-import/ImportChip";
 
 /** 로그인 뒤 화면의 공통 틀: 왼쪽 메뉴 + 위쪽 바 (프로토타입의 .app 구조) */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { supabase } = await requireUser();
-  const [userName, projects, cookieStore] = await Promise.all([getDisplayName(), listProjects(supabase), cookies()]);
+  const [userName, projects, cookieStore, importing] = await Promise.all([
+    getDisplayName(), listProjects(supabase), cookies(),
+    activeImport(supabase).catch(() => null), // 못 읽어도 화면은 그린다
+  ]);
   const introSeen = cookieStore.get(INTRO_COOKIE)?.value === "1";
 
   return (
@@ -24,6 +29,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <main>{children}</main>
         </div>
       </div>
+      {/* 거캠 가져오기 진행 칩: 서버가 백그라운드로 읽는 동안 어디서나 보인다 (D038) */}
+      <ImportChip initial={importing} />
     </ToastProvider>
   );
 }

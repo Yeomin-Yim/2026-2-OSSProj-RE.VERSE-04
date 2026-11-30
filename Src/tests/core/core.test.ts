@@ -59,8 +59,15 @@ test("기록 확인 7항목과 보완 질문(최대 2개)", () => {
     records: [{ kind: "meeting", is_result: false, has_file: false, url: null, answer_key: null,
       sentences: [{ text: "문제의 계기였다." }, { text: "인터뷰와 조사를 했다." }] }],
   });
-  assert.deepEqual(checks, { period: false, role: false, problem: true, process: true, result: false, evidence: false, reflection: false });
+  // 기록 문장의 말(계기·인터뷰·조사)만으로는 채우지 않는다 — 개요와 함께 움직인다 (D083)
+  assert.deepEqual(checks, { period: false, role: false, problem: false, process: false, result: false, evidence: false, reflection: false });
   assert.deepEqual(nextQuestions(checks).map((q) => q.key), ["period", "role"]);
+});
+
+test("기록 확인 '결과': 글에 '완성·발표'라는 말만 있으면 아니고, 결과물로 표시된 자료가 있어야 채워진다 (D069)", () => {
+  const rec = (is_result: boolean) => ({ kind: "memo", is_result, has_file: false, url: null, answer_key: null, sentences: [{ text: "시안을 완성해서 발표했다." }] });
+  assert.equal(checkProject({ start_date: null, end_date: null, records: [rec(false)] }).result, false);
+  assert.equal(checkProject({ start_date: null, end_date: null, records: [rec(false), rec(true)] }).result, true);
 });
 
 test("프로젝트 연결: 드문 태그가 겹칠수록 점수가 높다", () => {
@@ -83,4 +90,25 @@ test("학과·직무 점수: 발표 p24 예시 = 75점", () => {
   );
   assert.deepEqual([r.breadth, r.depth, r.score, r.depth_project_id], [100, 50, 75, "P3"]);
   assert.ok(!r.cells.some((c) => c.hits.P4)); // 칸을 못 채운 P4는 근거에 없다
+});
+
+test("문장 → 글 왕복: 줄바꿈과 띄어쓰기를 살린다 (D053)", async () => {
+  const { toSentences, joinSentences } = await import("../../lib/core/sentences.ts");
+  const text = "첫 문장이다. 같은 줄 둘째 문장.\n새 줄 문장이다.\n\n문단 뒤 문장.";
+  const s = toSentences(text, 1, 1);
+  assert.equal(s.length, 4);
+  assert.equal(joinSentences(s), "첫 문장이다. 같은 줄 둘째 문장.\n새 줄 문장이다.\n문단 뒤 문장.");
+  assert.equal(s[0].nl, undefined);
+  assert.equal(s[2].nl, true);
+});
+
+test("기록 확인: 개요에 글이 있으면 역할·문제·과정·회고가 채워진다 (결과는 결과물 표시만) (D082)", () => {
+  const rec = { kind: "memo", is_result: false, has_file: false, url: null, answer_key: null, sentences: [{ text: "TF-IDF 로지스틱 회귀를 고정했다." }] };
+  const base = checkProject({ start_date: null, end_date: null, records: [{ ...rec, sentences: [{ text: "인터뷰와 조사를 하고 배운 점이 많았다." }] }] });
+  assert.equal(base.process, false, "말 규칙으로는 채우지 않는다 (D083)");
+  assert.equal(base.reflection, false);
+  const withOv = checkProject({ start_date: null, end_date: null, records: [rec], overview: { process: "모형을 적합하고 임계값을 골랐다.", role: " " } });
+  assert.equal(withOv.process, true);
+  assert.equal(withOv.role, false);
+  assert.equal(withOv.result, false);
 });

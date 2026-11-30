@@ -28,3 +28,10 @@ export const getDisplayName = cache(async () => {
   const { data } = await supabase.from("profiles").select("name").eq("id", userId).maybeSingle();
   return data?.name || email?.split("@")[0] || "사용자";
 });
+
+/** 프로필에 등록된 이름만 (이메일 앞부분 같은 대신 이름은 쓰지 않는다). AI 에게 '학생 이름'으로 줄 때 쓴다 (D084) */
+export const getProfileName = cache(async () => {
+  const { supabase, userId } = await requireUser();
+  const { data } = await supabase.from("profiles").select("name").eq("id", userId).maybeSingle();
+  return (data?.name ?? "").trim();
+});

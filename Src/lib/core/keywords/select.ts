@@ -8,12 +8,38 @@ export type Vec = number[];
 export type KeywordCategory = "topic" | "activity" | "tech" | "output";
 
 /** 시험값. 바꾸면 PIPELINE_VERSION 도 올린다 (keyword_runs.params 에 함께 남는다) */
-export const PIPELINE_VERSION = "kw-0.4"; // 0.4: 숫자+세는 말 떼기 (D19)
+export const PIPELINE_VERSION = "kw-0.6"; // 0.6: 기록 수 순 후보·대표 글 기록 고르게 (D060) · 0.5: 후보 선제거·문맥 판정·기록 제목 보완 (D057)
+/** 과목명·수행 방법 등은 과거의 전역 판정이 다른 문맥에서 틀릴 수 있다. */
+export const CONTEXT_SENSITIVE = new Set([
+  "사회", "지역", "모델", "설계", "분석", "자원", "조사", "발표", "피드백", "인터뷰", "프로토타입", "프로젝트", "수업", "팀원",
+]);
+
+/**
+ * 예전 '불용어' 판정을 그대로 믿어도 되는가. sensitive 에 든 말은 문맥마다 다시 본다.
+ * 문맥 판정 캐시(keyword_context_decisions, 0015)가 없을 때는 빈 집합을 넘겨 예전처럼 동작한다 — 캐시 없이 매번 AI 에 다시 묻는 비용을 막기 위해 (D057)
+ */
+export function reusableStop(surface: string, memo?: AliasMemo, sensitive: ReadonlySet<string> = CONTEXT_SENSITIVE): boolean {
+  return !!memo && memo.context_free && memo.decision === "stop" && !sensitive.has(surface);
+}
+
+/** 높은 벡터 유사도는 연관성일 수 있으므로 자동 동의어 처리에는 명시적 표기 관계도 필요하다. */
+export function sameMeaningByForm(a: string, b: string): boolean {
+  const squash = (s: string) => s.normalize("NFC").toLowerCase().replace(/\s+/g, "");
+  const forms = new Map([
+    ["ai", "인공지능"], ["인공지능", "인공지능"], ["artificialintelligence", "인공지능"],
+    ["python", "python"], ["파이썬", "python"],
+    ["ppt", "ppt"], ["피피티", "ppt"], ["powerpoint", "ppt"],
+  ]);
+  const x = squash(a), y = squash(b);
+  return (forms.get(x) ?? x) === (forms.get(y) ?? y);
+}
 export const PARAMS = {
   /** 프로젝트 전체와의 관련도가 이보다 낮은 후보는 버린다 */
   minRelevance: 0.2,
   /** MMR 로 남길 후보 수 (학생 기록 / 학과·직무 원문) */
   keepStudent: 15,
+  /** 거름망에서 제외되면 다음 순위 후보로 채울 여유분. 최종 선택은 15개 이하. */
+  reserveStudent: 5,
   keepProfile: 12,
   /** MMR: 1 에 가까울수록 관련도, 0 에 가까울수록 다양성 */
   mmrLambda: 0.7,
@@ -119,13 +145,14 @@ export function screen(
   aliases: Map<string, AliasMemo>,
   dict: DictKeyword[],
   p: { sameAs: number; nearestK: number; nearestMin: number } = PARAMS,
+  sensitive: ReadonlySet<string> = CONTEXT_SENSITIVE,
 ): Verdict[] {
   const byId = new Map(dict.map((k) => [k.id, k]));
   const squash = (s: string) => s.toLowerCase().replace(/\s+/g, "");
   const byName = new Map(dict.map((k) => [squash(k.canonical), k]));
   return picked.map<Verdict>((cand) => {
     const memo = aliases.get(cand.surface);
-    if (memo?.context_free && memo.decision === "stop") return { kind: "drop", cand, how: "alias" };
+    if (reusableStop(cand.surface, memo, sensitive)) return { kind: "drop", cand, how: "alias" };
     if (memo?.context_free && memo.decision === "keyword" && memo.keyword_id != null && byId.has(memo.keyword_id)) {
       return { kind: "known", cand, keyword: byId.get(memo.keyword_id)!, how: "alias" };
     }
@@ -135,7 +162,7 @@ export function screen(
     if (exact) return { kind: "known", cand, keyword: exact, how: "exact" };
 
     const nearest = nearestKeywords(cand.vector, dict, p.nearestK, p.nearestMin);
-    if (nearest[0] && nearest[0].sim >= p.sameAs) {
+    if (nearest[0] && nearest[0].sim >= p.sameAs && sameMeaningByForm(cand.surface, nearest[0].keyword.canonical)) {
       return { kind: "known", cand, keyword: nearest[0].keyword, how: "embedding", sim: nearest[0].sim };
     }
     return { kind: "ambiguous", cand, nearest };

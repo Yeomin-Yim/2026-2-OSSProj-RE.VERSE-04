@@ -1,37 +1,52 @@
 import Link from "next/link";
-import { Logo } from "@/components/ui/Icon";
-import { signup } from "../login/actions";
+import { LoginStage } from "@/components/login/LoginStage";
+import { SubmitButton } from "@/components/login/SubmitButton";
+import { PasswordField } from "@/components/login/PasswordField";
+import { resendSignupMail, signup, signupEmailSent } from "../login/actions";
 
-export default async function SignupPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { error } = await searchParams;
+/** 회원가입: 로그인과 같은 장면에서 폼이 열린 채로. 확인 메일을 보냈으면 '메일함 확인' 단계 (D048) */
+export default async function SignupPage({ searchParams }: { searchParams: Promise<{ error?: string; sent?: string }> }) {
+  const { error, sent } = await searchParams;
+  const email = sent ? await signupEmailSent() : null;
+
+  if (sent && email) {
+    return (
+      <LoginStage initialOpen back="/login" retryLine={error ? "다시 한 번 확인해 볼까요?" : "거의 다 왔어요!"}>
+        <form action={resendSignupMail} className="lg-form">
+          <h1>메일함을 확인해 주세요</h1>
+          <p className="lg-sub">메일의 링크를 누르면 바로 시작돼요</p>
+          <div className="lg-found">
+            <small>확인 메일을 보낸 주소</small>
+            <b>{email}</b>
+          </div>
+          <p className="lg-hint">가입한 이 기기·브라우저에서 메일을 열면 가장 확실해요. 안 보이면 스팸함도 봐 주세요.</p>
+          {sent === "2" && !error && <p className="lg-msg notice">메일을 한 번 더 보냈어요.</p>}
+          {error && <p className="lg-msg error">{error}</p>}
+          <SubmitButton label="메일 다시 보내기" pendingLabel="보내는 중" />
+          <p className="lg-alt"><Link href="/signup">이메일을 잘못 적었어요</Link></p>
+        </form>
+      </LoginStage>
+    );
+  }
 
   return (
-    <div className="login-wrap">
-      <form action={signup} className="card login-card">
-        <div className="logo">
-          <span className="logo-row"><Logo height={44} /></span>
-          <small>회원가입</small>
-        </div>
-        <div className="field">
+    <LoginStage initialOpen back="/login" retryLine={error ? "다시 한 번 확인해 볼까요?" : "반가워요! 세 칸만 적으면 시작해요"}>
+      <form action={signup} className="lg-form">
+        <h1>회원가입</h1>
+        <p className="lg-sub">이름은 포트폴리오 표지에 들어가요</p>
+        <div className="lg-field">
           <label htmlFor="name">이름</label>
           <input id="name" name="name" required maxLength={30} autoComplete="name" />
         </div>
-        <div className="field">
+        <div className="lg-field">
           <label htmlFor="email">이메일</label>
           <input id="email" name="email" type="email" required autoComplete="email" />
         </div>
-        <div className="field">
-          <label htmlFor="password">비밀번호 (8자 이상)</label>
-          <input id="password" name="password" type="password" required minLength={8} autoComplete="new-password" />
-        </div>
-        <div className="field">
-          <label htmlFor="password2">비밀번호 확인</label>
-          <input id="password2" name="password2" type="password" required minLength={8} autoComplete="new-password" />
-        </div>
-        {error && <p className="login-error">{error}</p>}
-        <button className="btn primary">가입하기</button>
-        <p className="login-alt">이미 계정이 있나요? <Link href="/login">로그인</Link></p>
+        <PasswordField label="비밀번호 (8자 이상)" autoComplete="new-password" minLength={8} />
+        {error && <p className="lg-msg error">{error}</p>}
+        <SubmitButton label="가입하고 시작하기" pendingLabel="가입하는 중" />
+        <p className="lg-alt">이미 계정이 있나요? <Link href="/login">로그인</Link></p>
       </form>
-    </div>
+    </LoginStage>
   );
 }

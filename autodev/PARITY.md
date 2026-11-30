@@ -6,7 +6,7 @@
 | 영역 | 기능 (근거) | 코드 | 상태 |
 |---|---|---|---|
 | 공통 | 사이드바·탑바·토스트·모달 | `components/shell/*`, `components/ui/*` | ✅ (shots/001) |
-| 공통 | 전역 검색: 프로젝트·노트·경험키워드·그래프노트 (proto `search()`) | `Topbar.tsx:29` 프로젝트 제목·주제만 | 🟡 |
+| 공통 | 전역 검색: 프로젝트·자료 제목·자료 문장·연결 노트 (proto `search()`, wireframe 46) | `Topbar.tsx`, `lib/core/search.ts`, `lib/server/search`, D034 | 🟡 코드·테스트 완료, 화면 미확인 |
 | 공통 | 사용자 메뉴 | `Topbar.tsx` 로그아웃만 | 🟡 |
 | 공통 | 로그인·회원가입·로그아웃·RLS | `app/login`, `app/signup`, `0002_rls.sql` | 🟡 미확인 |
 | 공통 | 모바일 390px | `prototype.css` @media 6개 | 🟡 미확인 |

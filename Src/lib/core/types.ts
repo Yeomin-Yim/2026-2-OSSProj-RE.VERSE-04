@@ -18,6 +18,8 @@ export interface Sentence {
   hash: string;
   page?: number;
   entry_date?: string;
+  /** 원문에서 새 줄로 시작한 문장. 글 칸이 잘렸을 때 문장으로 전체 글을 다시 만들며 줄바꿈을 살린다 (D053) */
+  nl?: true;
 }
 
 export interface Tag {

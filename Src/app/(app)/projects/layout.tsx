@@ -1,15 +1,27 @@
+import { Suspense } from "react";
 import { ProjectsHead } from "@/components/projects/ProjectsHead";
+import { LoadingScene } from "@/components/ui/Skeleton";
 import { requireUser } from "@/lib/server/auth";
 import { listProjects } from "@/lib/server/projects";
 
-/** 프로젝트 화면의 공통 틀: 머리는 여기 두어 /projects/[id] 사이를 오가도 그대로 있다 (D032) */
+/**
+ * 프로젝트 화면의 공통 틀: 머리는 여기 두어 /projects/[id] 사이를 오가도 그대로 있다 (D032)
+ *
+ * 로딩 경계 (D036): loading.tsx 대신 여기의 Suspense 하나.
+ *   - 다른 탭에서 들어오면 경계가 새로 생기므로 내용 자리에 로딩 장면이 뜬다.
+ *   - 프로젝트 A → B 이동에서는 이 레이아웃이 그대로라 경계도 그대로고, 화면 전환 중에는
+ *     이미 내용을 보여 준 경계를 장면으로 되돌리지 않는다 → A 가 B 준비될 때까지 남아 있다가 바뀐다.
+ *   loading.tsx 를 다시 만들면 [id] 마다 경계가 새로 생겨 A → B 에도 장면이 뜬다.
+ */
 export default async function ProjectsLayout({ children }: { children: React.ReactNode }) {
   const { supabase } = await requireUser();
   const projects = await listProjects(supabase); // 공통 레이아웃과 같은 요청 안에서는 한 번만 읽는다(cache)
   return (
     <div className="page">
       <ProjectsHead projects={projects.map(({ id, title }) => ({ id, title }))} />
-      {children}
+      <Suspense fallback={<LoadingScene kind="projects" message="프로젝트 기록을 모으고 있어요" sub="내 프로젝트와 자료를 정리해서 보여 드릴게요." />}>
+        {children}
+      </Suspense>
     </div>
   );
 }

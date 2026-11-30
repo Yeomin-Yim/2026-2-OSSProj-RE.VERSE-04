@@ -1,61 +1,58 @@
 "use client";
 
-// 거캠 회고록 가져오기. 서버 순서는 lib/server/gcam-import/README.md 그대로:
-//   ① startImport(파일 이름) → 업로드 주소 → PDF 를 Storage 에 직접 PUT
-//   ② stepImport 를 status 가 ready 가 될 때까지 반복 (한 번에 약 30쪽 읽기, 마지막에 묶기 40~50초)
-//   ③ 초안 미리보기·수정 (DraftEditor)   ④ confirmImport(id, 고친 초안) → 저장
+// 거캠 회고록 가져오기 (D038·D039). 학생이 하는 일은 PDF 넣기 하나.
+//   ① startImport → PDF 를 Storage 에 직접 PUT
+//   ② runImportInBackground: 읽기 → 묶기 → 자동 저장까지 서버가 응답 뒤에 한다. 창을 닫아도 된다.
+//      열어 두면 pollImport 로 진행률만 본다. 진행 칩(ImportChip)도 같은 방식으로 앱 어디서나.
+//   ③ 결과 한 장: 프로젝트별 노트 수 · 애매한 노트만 2개씩 "어디 거예요?" · 되돌리기
+// 검토 화면(DraftEditor)은 없다 — 학생에게 AI 묶음을 교정하는 일을 시키지 않는다 (D039). 고칠 것은 저장 뒤 프로젝트 관리에서.
+// 예전에 읽어 두고 저장하지 않은 가져오기(auto 표시 없음)는 '저장 / 버리기'만 묻는다.
 // 진행률은 서버가 저장한 pages_done / page_count 만 보여 준다 (화면에서 숫자를 지어내지 않는다).
-// 가져오기 id 는 이 탭의 sessionStorage 에만 둔다: 새로고침해도 getImport 로 이어서 열기 위해서. 기록 내용은 저장하지 않는다.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { confirmImport, getImport, startImport, stepImport } from "@/app/(app)/projects/importActions";
-import type { Draft } from "@/lib/server/gcam-import/draft";
-import type { ImportView } from "@/lib/server/gcam-import/import";
+import {
+  answerImportAsk, discardImport, getActiveImport, markImportSeen, pollImport, runImportInBackground, saveReadyImport, startImport, undoImport,
+} from "@/app/(app)/projects/importActions";
+import type { ImportBrief } from "@/lib/server/gcam-import/import";
+import type { ImportResult } from "@/lib/server/gcam-import/draft";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { DraftEditor, needsAnswer, type Removed } from "./DraftEditor";
+import { announceImport } from "./ImportChip";
 
-const RESUME_KEY = "reverse.gcam-import-id";
 const MAX_BYTES = 30 * 1024 * 1024; // README: 30MB까지
 const MAX_PAGES = 120; // import.ts MAX_PAGES
+const POLL_MS = 3000;
+/** 확인할 노트는 한 번에 2개까지 (설계 원칙) */
+const ASK_AT_ONCE = 2;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Phase =
   | { k: "pick" }
-  | { k: "resume"; view: ImportView }
   | { k: "uploading"; fileName: string }
   | { k: "reading" }
-  | { k: "error"; message: string; canRetry: boolean }
-  | { k: "empty" }
-  | { k: "review" }
-  | { k: "confirm" }
-  | { k: "saving" }
-  | { k: "done"; message: string };
+  | { k: "legacy"; brief: ImportBrief }
+  | { k: "result"; brief: ImportBrief; result: ImportResult }
+  | { k: "undone" }
+  | { k: "error"; message: string; canRetry: boolean };
 
 interface Props {
   myProjects: { id: string; title: string }[];
   onClose: () => void;
 }
 
-const storage = {
-  get: () => { try { return sessionStorage.getItem(RESUME_KEY); } catch { return null; } },
-  set: (id: string) => { try { sessionStorage.setItem(RESUME_KEY, id); } catch { /* 저장 못 해도 진행에는 문제 없음 */ } },
-  clear: () => { try { sessionStorage.removeItem(RESUME_KEY); } catch { /* 무시 */ } },
-};
-
-export function ImportModal({ myProjects, onClose }: Props) {
+export function ImportModal({ onClose }: Props) {
   const router = useRouter();
   const toast = useToast();
   const [phase, setPhase] = useState<Phase>({ k: "pick" });
   const [id, setId] = useState<string | null>(null);
-  const [view, setView] = useState<ImportView | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [removed, setRemoved] = useState<Removed[]>([]);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [brief, setBrief] = useState<ImportBrief | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const alive = useRef(true);
-  const pumping = useRef(false);
+  const watching = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -63,54 +60,53 @@ export function ImportModal({ myProjects, onClose }: Props) {
     return () => { alive.current = false; };
   }, []);
 
-  /** 초안이 준비되면 미리보기로 */
-  const toReview = useCallback((v: ImportView) => {
-    setView(v);
-    if (v.status === "saved") { storage.clear(); setPhase({ k: "error", message: "이미 저장한 가져오기예요. 새 파일로 다시 시작해 주세요.", canRetry: false }); return; }
-    if (v.status === "saving") { setPhase({ k: "error", message: "저장하는 중이에요. 잠시 후 다시 확인해 주세요.", canRetry: true }); return; }
-    if (!v.draft) { setPhase({ k: "error", message: "초안을 불러오지 못했어요.", canRetry: true }); return; }
-    const d = structuredClone(v.draft);
-    setDraft(d);
-    setRemoved([]);
-    setPhase(d.projects.length || d.unassigned.length ? { k: "review" } : { k: "empty" });
-  }, []);
-
-  /** ② ready 가 될 때까지 stepImport 반복. 실패하면 멈추고, '다시 시도'에서 이어서 한다 */
-  const pump = useCallback(async (importId: string) => {
-    if (pumping.current) return;
-    pumping.current = true;
+  /** 서버 상태에 맞는 화면으로 */
+  const show = useCallback((b: ImportBrief) => {
+    setBrief(b);
+    if (b.status === "saved" && b.result) {
+      if (b.result.undone) { setPhase({ k: "pick" }); return; }
+      setPhase({ k: "result", brief: b, result: b.result });
+      router.refresh(); // 새 프로젝트·노트를 목록에
+      return;
+    }
+    if (b.status === "ready" && !b.auto) { setPhase({ k: "legacy", brief: b }); return; }
     setPhase({ k: "reading" });
+  }, [router]);
+
+  /** ② 서버가 백그라운드로 읽고 저장하는 동안 진행률만 본다. 멈춰 있으면 pollImport 가 다시 돌린다 (D038) */
+  const watch = useCallback(async (importId: string) => {
+    if (watching.current === importId) return;
+    watching.current = importId;
     try {
-      while (alive.current) {
-        const r = await stepImport(importId);
-        if (!alive.current) return;
+      while (alive.current && watching.current === importId) {
+        const r = await pollImport(importId);
+        if (!alive.current || watching.current !== importId) return;
         if (!r.ok) { setPhase({ k: "error", message: r.message, canRetry: true }); return; }
-        setView(r.import);
-        if (r.import.status !== "reading") { toReview(r.import); return; }
+        announceImport(r.import);
+        show(r.import);
+        if (r.import.status === "saved" || (r.import.status === "ready" && !r.import.auto)) return;
+        await sleep(POLL_MS);
       }
     } catch {
-      if (alive.current) setPhase({ k: "error", message: "서버와 연결이 끊겼어요. 다시 시도하면 읽은 곳부터 이어서 해요.", canRetry: true });
+      if (alive.current) setPhase({ k: "error", message: "서버와 연결이 끊겼어요. 읽기는 서버에서 계속돼요. 다시 시도하면 진행 상황을 다시 불러와요.", canRetry: true });
     } finally {
-      pumping.current = false;
+      if (watching.current === importId) watching.current = null;
     }
-  }, [toReview]);
+  }, [show]);
 
-  // 이 탭에서 하던 가져오기가 있으면 이어서 할지 묻는다
+  // 아직 끝나지 않았거나 결과를 안 본 가져오기가 있으면 바로 그 화면으로
   useEffect(() => {
-    const saved = storage.get();
-    if (!saved) return;
-    getImport(saved)
+    getActiveImport()
       .then((r) => {
-        if (!alive.current) return;
-        if (!r.ok || r.import.status === "saved" || r.import.status === "saving") { storage.clear(); return; }
-        setId(saved);
-        setView(r.import);
-        setPhase({ k: "resume", view: r.import });
+        if (!alive.current || !r.ok || !r.import) return;
+        setId(r.import.id);
+        show(r.import);
+        if (r.import.status === "reading" || r.import.status === "saving" || (r.import.status === "ready" && r.import.auto)) void watch(r.import.id);
       })
-      .catch(() => storage.clear());
-  }, []);
+      .catch(() => { /* 못 불러와도 새로 올리면 된다 */ });
+  }, [show, watch]);
 
-  // ① 파일 고르기 → 올리기 → 읽기 시작
+  // ① 파일 고르기 → 올리기 → 서버에 맡기기
   async function begin(file: File) {
     setFileError(null);
     if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return setFileError("PDF 파일만 가져올 수 있어요.");
@@ -126,93 +122,68 @@ export function ImportModal({ myProjects, onClose }: Props) {
       if (!alive.current) return;
       if (!put.ok) return setPhase({ k: "error", message: `PDF를 올리지 못했어요 (${put.status}). 다시 시도해 주세요.`, canRetry: false });
       setId(s.id);
-      storage.set(s.id);
-      setView(null);
-      void pump(s.id);
+      // 바로 알 수 있는 실패(쪽 수 한도 등)만 기다리고, 읽기·묶기·저장은 서버가 알아서 한다
+      const run = await runImportInBackground(s.id);
+      if (!alive.current) return;
+      if (!run.ok) return setPhase({ k: "error", message: run.message, canRetry: false });
+      announceImport(run.import);
+      show(run.import);
+      void watch(s.id);
     } catch {
       if (alive.current) setPhase({ k: "error", message: "PDF를 올리지 못했어요. 인터넷 연결을 확인해 주세요.", canRetry: false });
     }
   }
 
   function restart() {
-    storage.clear();
+    watching.current = null;
     setId(null);
-    setView(null);
-    setDraft(null);
-    setRemoved([]);
-    setSaveError(null);
+    setBrief(null);
     setPhase({ k: "pick" });
   }
 
-  // ③ → ④ 저장
-  function validate(d: Draft): string | null {
-    const notes = [...d.projects.flatMap((p) => p.notes), ...d.unassigned];
-    if (!notes.length) return "저장할 노트가 없어요. 뺀 노트를 되돌리거나 취소해 주세요.";
-    if (notes.some((n) => !n.title.trim())) return "제목이 빈 노트가 있어요. 제목을 적어 주세요.";
-    if (d.projects.some((p) => p.notes.length && !p.existing_project_id && !p.title.trim())) return "이름이 빈 프로젝트가 있어요.";
-    return null;
+  /** 결과를 봤다: 칩을 내리고 닫는다 */
+  async function finish() {
+    if (phase.k === "result" && id) {
+      announceImport(null);
+      void markImportSeen(id);
+    }
+    onClose();
   }
 
-  function askSave() {
-    if (!draft) return;
-    const problem = validate(draft);
-    setSaveError(problem);
-    if (problem) return;
-    if (draft.unassigned.some(needsAnswer)) setPhase({ k: "confirm" });
-    else void save();
-  }
-
-  async function save() {
-    if (!draft || !id || phase.k === "saving") return;
-    setPhase({ k: "saving" });
-    setSaveError(null);
-    // 노트가 없는 프로젝트는 보내지 않는다 (서버도 만들지 않지만 초안을 깔끔하게)
-    const payload: Draft = { ...draft, projects: draft.projects.filter((p) => p.notes.length) };
+  async function act<T extends { ok: boolean; message?: string }>(work: () => Promise<T>, then: (r: T) => void) {
+    if (busy) return;
+    setBusy(true);
     try {
-      const r = await confirmImport(id, payload);
+      const r = await work();
       if (!alive.current) return;
-      if (!r.ok) { setSaveError(r.message); setPhase({ k: "review" }); return; }
-      storage.clear();
-      setPhase({ k: "done", message: r.message });
-      router.refresh();
+      if (!r.ok) { toast(r.message || "처리하지 못했어요"); return; }
+      then(r);
     } catch {
-      if (!alive.current) return;
-      setSaveError("저장하지 못했어요. 다시 눌러도 같은 노트가 두 번 생기지 않아요.");
-      setPhase({ k: "review" });
+      toast("서버와 연결이 끊겼어요. 다시 시도해 주세요.");
+    } finally {
+      if (alive.current) setBusy(false);
     }
   }
 
-  const busy = phase.k === "uploading" || phase.k === "saving";
   const close = () => {
-    if (busy) return toast(phase.k === "saving" ? "저장하는 중이에요. 잠시만 기다려 주세요" : "PDF를 올리는 중이에요. 잠시만 기다려 주세요");
-    if (phase.k === "reading") toast("닫아도 읽은 쪽은 저장돼요. 다시 열면 이어서 해요");
+    if (phase.k === "uploading") return toast("PDF를 올리는 중이에요. 잠시만 기다려 주세요");
+    if (phase.k === "reading") toast("다 정리하면 화면 오른쪽 아래에서 알려 드릴게요");
+    if (phase.k === "result") return void finish();
     onClose();
   };
 
-  const wide = phase.k === "review" || phase.k === "confirm" || phase.k === "saving";
-  const counts = draft && {
-    projects: draft.projects.filter((p) => p.notes.length).length,
-    notes: draft.projects.reduce((s, p) => s + p.notes.length, 0) + draft.unassigned.length,
-    unassigned: draft.unassigned.filter(needsAnswer).length,
-  };
-
   return (
-    <Modal title="거캠 회고록 가져오기" wide={wide} onClose={close}>
-      {(phase.k === "uploading" || phase.k === "reading" || phase.k === "error") && <Steps phase={phase} view={view} uploaded={!!id} />}
+    <Modal title="거캠 회고록 가져오기" onClose={close}>
+      {(phase.k === "uploading" || phase.k === "reading" || phase.k === "error") && <Steps phase={phase} view={brief} uploaded={!!id} />}
 
       {/* ───── 파일 고르기 */}
       {phase.k === "pick" && (
         <div className="imp-pick">
-          <ul className="imp-info">
-            <li>거꾸로캠퍼스 <b>&apos;거캐머의 하루&apos;</b>에서 내려받은 <b>PDF</b>를 올려 주세요. ({MAX_PAGES}쪽 · 30MB까지)</li>
-            <li>AI(OpenAI)가 PDF의 글자를 읽고 프로젝트별로 묶어요. 30쪽에 약 25초, 마지막 묶기에 40~50초쯤 걸려요.</li>
-            <li><b>저장하기 전에</b> 결과를 보고 제목을 고치거나 노트를 다른 프로젝트로 옮길 수 있어요.</li>
-            <li>기존 기록은 지우지 않아요. 같은 회고록을 다시 가져와도 노트가 두 번 생기지 않아요.</li>
-          </ul>
+          <p className="imp-lead">거꾸로캠퍼스 <b>&apos;거캐머의 하루&apos;</b>에서 내려받은 <b>PDF</b>를 넣어 주세요. 나머지는 RE:Cord가 알아서 정리해요.</p>
           <button type="button" className="imp-drop" onClick={() => fileInput.current?.click()}>
             <Icon name="upload" />
             <b>PDF 파일 고르기</b>
-            <small>또는 여기로 끌어다 놓기</small>
+            <small>또는 여기로 끌어다 놓기 · {MAX_PAGES}쪽 · 30MB까지</small>
           </button>
           <input
             ref={fileInput}
@@ -223,123 +194,73 @@ export function ImportModal({ myProjects, onClose }: Props) {
           />
           <DropCatcher onFile={(f) => void begin(f)} />
           {fileError && <p className="imp-error" role="alert">{fileError}</p>}
-          <div className="modal-actions"><button className="btn" onClick={onClose}>취소</button></div>
+          <p className="imp-fine">올리고 나면 창을 닫아도 돼요. 이미 있는 기록은 지우지 않고, 같은 회고록을 다시 넣어도 노트가 두 번 생기지 않아요.</p>
         </div>
       )}
 
-      {/* ───── 하던 것 이어서 */}
-      {phase.k === "resume" && (
-        <div className="imp-pick">
-          <div className="imp-resume">
-            <Icon name="file" />
-            <div>
-              <b>{phase.view.file_name}</b>
-              <small>
-                {phase.view.status === "ready"
-                  ? "읽기와 묶기가 끝나 검토를 기다리고 있어요."
-                  : phase.view.page_count
-                    ? `${phase.view.page_count}쪽 중 ${phase.view.pages_done}쪽까지 읽었어요.`
-                    : "읽기를 시작하던 중이었어요."}
-              </small>
-            </div>
+      {/* ───── 서버가 읽는 중 */}
+      {phase.k === "uploading" && <p className="imp-wait" role="status">PDF를 올리고 있어요…</p>}
+      {phase.k === "reading" && (
+        <>
+          <div className="imp-bg" role="status">
+            <b>다 올렸어요! 이제 기다리지 않아도 돼요.</b>
+            <p>창을 닫고 다른 걸 해도 끝까지 읽고 정리해 둘게요. 다 되면 화면 오른쪽 아래에서 알려 드려요.</p>
           </div>
           <div className="modal-actions">
-            <button className="btn left" onClick={restart}>새 파일로 시작</button>
-            <button className="btn" onClick={onClose}>닫기</button>
-            <button
-              className="btn primary"
-              onClick={() => (phase.view.status === "ready" ? toReview(phase.view) : id && void pump(id))}
-            >
-              이어서 하기
-            </button>
+            <button className="btn primary" onClick={onClose}>닫고 다른 거 하기</button>
           </div>
-        </div>
+        </>
       )}
 
-      {/* ───── 진행 중 · 오류 */}
-      {(phase.k === "uploading" || phase.k === "reading") && (
-        <p className="imp-wait" role="status">
-          {phase.k === "uploading" ? "PDF를 올리고 있어요…" : "창을 닫아도 읽은 쪽은 저장돼요. 다시 열면 이어서 해요."}
-        </p>
+      {/* ───── 예전에 읽어 두고 저장하지 않은 것 */}
+      {phase.k === "legacy" && (
+        <>
+          <div className="imp-bg">
+            <b>읽어 둔 회고록이 있어요</b>
+            <p>{phase.brief.file_name} · 아직 저장하지 않았어요. 내 회고록이 맞으면 저장하고, 아니면 버려 주세요.</p>
+          </div>
+          <div className="modal-actions">
+            <button className="btn left" disabled={busy} onClick={() => void act(() => discardImport(phase.brief.id), () => { announceImport(null); restart(); toast("버렸어요"); })}>버리기</button>
+            <button className="btn primary" disabled={busy} onClick={() => void act(() => saveReadyImport(phase.brief.id), (r) => { if ("import" in r) { announceImport(r.import); show(r.import); } })}>
+              {busy ? <><span className="spinner" aria-hidden="true" />저장하는 중…</> : "저장하기"}
+            </button>
+          </div>
+        </>
       )}
+
+      {/* ───── 결과 한 장 */}
+      {phase.k === "result" && id && (
+        <ResultView
+          result={phase.result}
+          busy={busy}
+          onOpen={(pid) => { void finish(); router.push(`/projects/${pid}`); }}
+          onAnswer={(rid, pid) => void act(() => answerImportAsk(id, rid, pid), (r) => { if ("import" in r) show(r.import); })}
+          onUndo={() => void act(() => undoImport(id), () => { announceImport(null); setPhase({ k: "undone" }); router.refresh(); })}
+          onDone={() => void finish()}
+        />
+      )}
+
+      {phase.k === "undone" && (
+        <>
+          <div className="imp-done" role="status">
+            <Icon name="check" />
+            <b>되돌렸어요</b>
+            <p>이번에 새로 만든 노트와 빈 프로젝트를 지웠어요. 원래 있던 기록은 그대로예요.</p>
+          </div>
+          <div className="modal-actions">
+            <button className="btn" onClick={restart}>다른 파일 넣기</button>
+            <button className="btn primary" onClick={onClose}>닫기</button>
+          </div>
+        </>
+      )}
+
       {phase.k === "error" && (
         <>
           <p className="imp-error" role="alert">{phase.message}</p>
           <div className="modal-actions">
-            <button className="btn left" onClick={restart}>새 파일로 시작</button>
+            <button className="btn left" onClick={restart}>다른 파일로</button>
             <button className="btn" onClick={onClose}>닫기</button>
-            {phase.canRetry && id && <button className="btn primary" onClick={() => void pump(id)}>다시 시도</button>}
-          </div>
-        </>
-      )}
-
-      {/* ───── 빈 결과 */}
-      {phase.k === "empty" && (
-        <>
-          <div className="imp-done warn">
-            <Icon name="file" />
-            <b>가져올 기록을 찾지 못했어요</b>
-            <p>&apos;거캐머의 하루&apos;에서 내려받은 PDF가 맞는지 확인해 주세요. 머리글이나 빈 칸만 있는 파일은 가져오지 않아요.</p>
-          </div>
-          <div className="modal-actions">
-            <button className="btn left" onClick={restart}>다른 파일 고르기</button>
-            <button className="btn primary" onClick={() => { storage.clear(); onClose(); }}>닫기</button>
-          </div>
-        </>
-      )}
-
-      {/* ───── 미리보기 · 수정 */}
-      {(phase.k === "review" || phase.k === "confirm" || phase.k === "saving") && draft && view && counts && (
-        <>
-          <p className="imp-summary" title={view.file_name}>
-            노트 <b>{counts.notes}</b>개를 정리했어요{counts.unassigned ? <> · <b className="warn">{counts.unassigned}</b>개만 골라 주세요</> : null}
-          </p>
-          <fieldset className="imp-fieldset" disabled={phase.k !== "review"}>
-            <DraftEditor
-              draft={draft}
-              units={view.units}
-              myProjects={myProjects}
-              removed={removed}
-              onChange={(d, r) => { setDraft(d); setRemoved(r); setSaveError(null); }}
-            />
-          </fieldset>
-
-          <div className="imp-foot">
-            {saveError && <p className="imp-error" role="alert">{saveError}</p>}
-            {phase.k === "confirm" ? (
-              <div className="imp-confirm" role="alertdialog" aria-label="확인 필요 노트">
-                <p>
-                  아직 고르지 않은 노트 <b>{counts.unassigned}개</b>는 <b>&apos;일반 활동&apos;</b> 프로젝트에 저장돼요. 나중에 옮길 수도 있어요. 이대로 저장할까요?
-                </p>
-                <div className="modal-actions">
-                  <button className="btn" onClick={() => setPhase({ k: "review" })}>돌아가서 고르기</button>
-                  <button className="btn primary" onClick={() => void save()}>이대로 저장</button>
-                </div>
-              </div>
-            ) : (
-              <div className="modal-actions">
-                <button className="btn left" disabled={phase.k === "saving"} onClick={close}>나중에 하기</button>
-                <button className="btn primary" disabled={phase.k === "saving"} onClick={askSave}>
-                  {phase.k === "saving" ? <><span className="spinner" aria-hidden="true" />저장하는 중…</> : `노트 ${counts.notes}개 저장하기`}
-                </button>
-              </div>
-            )}
-          </div>
-        </>
-      )}
-
-      {/* ───── 완료 (서버가 성공을 돌려준 뒤에만) */}
-      {phase.k === "done" && (
-        <>
-          <div className="imp-done" role="status">
-            <Icon name="check" />
-            <b>가져오기를 마쳤어요</b>
-            <p>{phase.message}</p>
-            <small>프로젝트 연결은 잠시 뒤 다시 계산돼요.</small>
-          </div>
-          <div className="modal-actions">
-            <button className="btn" onClick={() => { onClose(); router.push("/graph"); }}>연결 그래프 보기</button>
-            <button className="btn primary" onClick={onClose}>프로젝트 보기</button>
+            {phase.canRetry && id && <button className="btn primary" onClick={() => void watch(id)}>다시 시도</button>}
           </div>
         </>
       )}
@@ -347,8 +268,95 @@ export function ImportModal({ myProjects, onClose }: Props) {
   );
 }
 
-/** 단계 표시: 올리기 → 글자 읽기(실제 쪽수) → 묶기 → 검토 */
-function Steps({ phase, view, uploaded }: { phase: Phase; view: ImportView | null; uploaded: boolean }) {
+/** 결과 한 장 (D039): 어디에 몇 개 들어갔는지 · 확인할 노트 2개씩 · 되돌리기 */
+function ResultView({ result, busy, onOpen, onAnswer, onUndo, onDone }: {
+  result: ImportResult; busy: boolean;
+  onOpen: (projectId: string) => void; onAnswer: (recordId: string, projectId: string) => void; onUndo: () => void; onDone: () => void;
+}) {
+  const [undoAsk, setUndoAsk] = useState(false);
+  const open = result.asks.filter((a) => !a.answered);
+  const now = open.slice(0, ASK_AT_ONCE);
+  const total = result.created + result.updated;
+  return (
+    <div className="imp-result">
+      <div className="imp-result-head">
+        <Icon name="check" />
+        <div>
+          <b>{total ? `노트 ${total}개를 정리했어요` : "새로 넣을 노트가 없었어요"}</b>
+          <small>
+            {result.created ? `새 노트 ${result.created}개` : ""}{result.created && result.updated ? " · " : ""}{result.updated ? `바뀐 노트 ${result.updated}개` : ""}
+            {result.kept ? ` · 직접 고친 노트 ${result.kept}개는 그대로` : ""}
+            {!total && result.unchanged ? `이미 가져온 회고록이에요 (${result.unchanged}개 그대로)` : ""}
+          </small>
+        </div>
+      </div>
+
+      {now.length > 0 && (
+        <section className="imp-asks" aria-label="확인할 노트">
+          <h4>이 노트는 어디 거예요? <span>{open.length > ASK_AT_ONCE ? `${open.length}개 중 ${ASK_AT_ONCE}개` : `${open.length}개`}</span></h4>
+          {now.map((a) => (
+            <div key={a.record_id} className="imp-ask">
+              <b>{a.title}</b>
+              <p>{a.question}</p>
+              <div className="imp-ask-opts">
+                {a.options.map((o) => (
+                  <button key={o.id} className={"btn sm" + (o.id === a.current ? " primary" : "")} disabled={busy} onClick={() => onAnswer(a.record_id, o.id)}>
+                    {o.title}{o.id === a.current && " (지금)"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {result.projects.length > 0 && (() => {
+        // 팀·개인주제 프로젝트가 주인공. 과목·일반 활동은 한 줄로 접는다 (D045)
+        const main = result.projects.filter((p) => !p.classLike);
+        const cls = result.projects.filter((p) => p.classLike);
+        const row = (p: ImportResult["projects"][number]) => (
+          <button key={p.id} className="imp-proj-row" onClick={() => onOpen(p.id)}>
+            <i className="sq" />
+            <span>{p.title || "(이름 없음)"}{p.isNew && !p.classLike && <em>새 프로젝트</em>}</span>
+            <small>노트 {p.notes}</small>
+            <Icon name="chevR" />
+          </button>
+        );
+        return (
+          <section aria-label="정리된 곳">
+            <h4 className="imp-sub-h">{main.length ? "프로젝트" : "이렇게 들어갔어요"}</h4>
+            <div className="imp-proj-list">{main.map(row)}</div>
+            {cls.length > 0 && (
+              <details className="imp-cls">
+                <summary>과목 수업 · 일반 활동 {cls.length}곳 <small>노트 {cls.reduce((s, p) => s + p.notes, 0)}</small></summary>
+                <div className="imp-proj-list">{cls.map(row)}</div>
+              </details>
+            )}
+            <p className="imp-fine">잘못 묶였으면 프로젝트에서 ⋮ 메뉴로 옮기거나, 수정 → '다른 프로젝트와 합치기'를 쓰면 돼요.</p>
+          </section>
+        );
+      })()}
+
+      {undoAsk ? (
+        <div className="imp-confirm" role="alertdialog" aria-label="되돌리기 확인">
+          <p>이번에 <b>새로 만든 노트 {result.created_record_ids.length}개</b>와 비게 되는 새 프로젝트를 지워요. 원래 있던 기록과 직접 고친 노트는 그대로예요.</p>
+          <div className="modal-actions">
+            <button className="btn" onClick={() => setUndoAsk(false)}>그만두기</button>
+            <button className="btn danger" disabled={busy} onClick={onUndo}>{busy ? "지우는 중…" : "되돌리기"}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="modal-actions">
+          {result.created_record_ids.length > 0 && <button className="btn left ghost" disabled={busy} onClick={() => setUndoAsk(true)}>되돌리기</button>}
+          <Link className="btn" href="/graph" onClick={onDone}>추천 보러 가기</Link>
+          <button className="btn primary" onClick={onDone}>확인</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Steps({ phase, view, uploaded }: { phase: Phase; view: { page_count: number | null; pages_done: number } | null; uploaded: boolean }) {
   const total = view?.page_count ?? null;
   const done = view?.pages_done ?? 0;
   const readAll = total !== null && done >= total;
@@ -371,7 +379,7 @@ function Steps({ phase, view, uploaded }: { phase: Phase; view: ImportView | nul
     { label: "PDF 올리기", detail: phase.k === "uploading" ? "올리는 중" : uploaded ? "완료" : "" },
     { label: "글자 읽기", detail: total === null ? (at === 1 ? "쪽수 확인 중" : "") : `${done} / ${total}쪽` },
     { label: "프로젝트로 묶기", detail: at === 2 ? (secs ? `보통 1분 · ${secs}초` : "보통 1분 걸려요") : "" },
-    { label: "검토하고 저장", detail: "" },
+    { label: "정리해서 저장", detail: "" },
   ];
 
   return (

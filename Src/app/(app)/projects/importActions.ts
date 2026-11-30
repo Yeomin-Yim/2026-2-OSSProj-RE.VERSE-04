@@ -8,7 +8,6 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/server/auth";
 import { afterRecordsChanged } from "@/lib/server/keywords/refresh";
 import * as gcam from "@/lib/server/gcam-import/import";
-import type { Draft } from "@/lib/server/gcam-import/draft";
 
 type Result<T> = ({ ok: true } & T) | { ok: false; message: string };
 
@@ -32,22 +31,91 @@ export async function stepImport(id: string) {
   return attempt(async () => ({ import: await gcam.stepImport(supabase, id) }));
 }
 
+/**
+ * ②' 백그라운드로 끝까지 (D038). 업로드 직후 한 번 부른다. 바로 알 수 있는 실패(쪽 수 한도 등)만 여기서 돌려주고,
+ * 읽기·묶기는 응답을 보낸 뒤 서버가 한다. 학생은 창을 닫아도 된다.
+ */
+export async function runImportInBackground(id: string) {
+  const { supabase, userId } = await requireUser();
+  const r = await attempt(async () => {
+    await gcam.checkImportFile(supabase, id);
+    return { import: await gcam.getBrief(supabase, id) };
+  });
+  if (r.ok) after(() => runAndRefresh(supabase, userId, id));
+  return r;
+}
+
+/** 백그라운드 일꾼: 끝까지 읽고 자동 저장(D039)까지 했으면 키워드·연결을 다시 계산한다 */
+async function runAndRefresh(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, id: string) {
+  const status = await gcam.runImport(supabase, id);
+  if (status === "saved") await afterRecordsChanged(supabase, userId);
+}
+
+/** 진행 칩이 부른다: 지금 상태를 알려 주고, 일꾼이 멈춰 있으면(2분 넘게 진행 없음) 다시 돌린다 (D038) */
+export async function pollImport(id: string) {
+  const { supabase, userId } = await requireUser();
+  const r = await attempt(async () => ({ import: await gcam.getBrief(supabase, id) }));
+  if (!r.ok) return r;
+  const v = r.import;
+  const quiet = Date.now() - new Date(v.updated_at).getTime();
+  // 읽다가 멈춤 · 다 읽고 자동 저장 전에 멈춤(새 초안만) · 저장하다 멈춤(5분) → 그 자리에서 다시 돌린다
+  const stuck = gcam.isStale(v) || (v.status === "ready" && v.auto === true && quiet > 30_000) || (v.status === "saving" && quiet > 5 * 60_000);
+  if (stuck) {
+    // 다시 돌리기 전에 updated_at 을 지금으로: 4초마다 오는 다음 확인이 일꾼을 또 만들지 않게
+    await supabase.from("imports").update({ status: v.status }).eq("id", id).eq("status", v.status);
+    after(() => runAndRefresh(supabase, userId, id));
+  }
+  return r;
+}
+
+/** 예전에 읽어 두고 저장하지 않은 가져오기를 지금 저장 (D039: 검토 없이 자동 저장과 같은 방식) */
+export async function saveReadyImport(id: string) {
+  const { supabase, userId } = await requireUser();
+  const r = await attempt(async () => {
+    await gcam.autoSave(supabase, id);
+    return { import: await gcam.getBrief(supabase, id) };
+  });
+  if (r.ok) { revalidatePath("/projects", "layout"); after(() => afterRecordsChanged(supabase, userId)); }
+  return r;
+}
+
+/** 저장하지 않은 가져오기 버리기 */
+export async function discardImport(id: string) {
+  const { supabase } = await requireUser();
+  return attempt(async () => { await gcam.discardImport(supabase, id); return {}; });
+}
+
+/** 확인할 노트에 답: 고른 프로젝트로 옮긴다 */
+export async function answerImportAsk(id: string, recordId: string, projectId: string) {
+  const { supabase, userId } = await requireUser();
+  const r = await attempt(async () => { await gcam.answerAsk(supabase, id, recordId, projectId); return { import: await gcam.getBrief(supabase, id) }; });
+  if (r.ok) { revalidatePath("/projects", "layout"); after(() => afterRecordsChanged(supabase, userId)); }
+  return r;
+}
+
+/** 결과를 봤다 (진행 칩을 내린다) */
+export async function markImportSeen(id: string) {
+  const { supabase } = await requireUser();
+  return attempt(async () => { await gcam.markSeen(supabase, id); return {}; });
+}
+
+/** 되돌리기: 이번에 새로 만든 노트·빈 새 프로젝트만 지운다 */
+export async function undoImport(id: string) {
+  const { supabase, userId } = await requireUser();
+  const r = await attempt(async () => ({ result: await gcam.undoImport(supabase, id) }));
+  if (r.ok) { revalidatePath("/projects", "layout"); after(() => afterRecordsChanged(supabase, userId)); }
+  return r;
+}
+
+/** 아직 저장하지 않은 가장 최근 가져오기 (모달을 다시 열 때 · 다른 탭·기기에서도 이어서) */
+export async function getActiveImport() {
+  const { supabase } = await requireUser();
+  return attempt(async () => ({ import: await gcam.activeImport(supabase) }));
+}
+
 /** 진행 중이던 가져오기를 다시 열 때 (새로고침 등) */
 export async function getImport(id: string) {
   const { supabase } = await requireUser();
   return attempt(async () => ({ import: await gcam.getImport(supabase, id) }));
 }
 
-/** ③ 학생이 고친 초안을 저장한다. 미분류로 남긴 노트는 '일반 활동'으로 간다. */
-export async function confirmImport(id: string, draft: Draft) {
-  const { supabase, userId } = await requireUser();
-  const result = await attempt(async () => {
-    const c = await gcam.confirmImport(supabase, id, draft);
-    return { ...c, message: `노트 ${c.created}개를 만들고 ${c.updated}개를 갱신했어요` + (c.kept ? ` · 직접 고친 노트 ${c.kept}개는 그대로 두었어요` : "") };
-  });
-  if (result.ok) {
-    revalidatePath("/projects", "layout");
-    after(() => afterRecordsChanged(supabase, userId));
-  }
-  return result;
-}

@@ -2,6 +2,7 @@
 // 로그인 = 한 장면 (판단기록 D023)
 // 로고 등장 → 가운데 Cobalt Sprite + 커서 라벨 → 클릭하면 ^^ 인사, 왼쪽으로 비켜서며 폼 등장.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import CobaltSprite, { type SpriteControl } from "./CobaltSprite";
 import { flipFrame, typed } from "@/lib/core/flip";
 import { INTRO_COOKIE_SET } from "@/lib/core/intro";
@@ -29,7 +30,9 @@ function placement(phase: Phase, narrow: boolean) {
   return narrow ? { cx: 0.5, cy: 0.4, size: 1 } : { cx: 0.5, cy: 0.43, size: 1 };
 }
 
-export function LoginStage({ children, initialOpen = false, retryLine }: { children: ReactNode; initialOpen?: boolean; retryLine?: string }) {
+// back: 가입·비밀번호 찾기처럼 폼이 열린 채 들어오는 화면. 닫기(ESC)는 처음 장면 대신 그 주소로 (D048)
+export function LoginStage({ children, initialOpen = false, retryLine, back }: { children: ReactNode; initialOpen?: boolean; retryLine?: string; back?: string }) {
+  const router = useRouter();
   const [phase, setPhase] = useState<Phase>(initialOpen ? "open" : "intro");
   const [narrow, setNarrow] = useState(false);
   const [touch, setTouch] = useState(false);
@@ -187,6 +190,7 @@ export function LoginStage({ children, initialOpen = false, retryLine }: { child
   }, [phase]);
 
   const close = () => {
+    if (back) { router.push(back); return; }
     greetStop.current();
     control.current.happy = false;
     control.current.shy = false;
@@ -231,7 +235,7 @@ export function LoginStage({ children, initialOpen = false, retryLine }: { child
       </div>
 
       <div ref={formRef} className="lg-panel" aria-hidden={phase !== "open"} inert={phase !== "open" ? true : undefined}>
-        <button type="button" className="lg-close" onClick={close} aria-label="처음 화면으로">ESC</button>
+        <button type="button" className="lg-close" onClick={close} aria-label={back ? "로그인으로 돌아가기" : "처음 화면으로"}>ESC</button>
         {children}
       </div>
     </div>

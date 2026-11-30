@@ -148,3 +148,46 @@ test("성찰·향후 방향이 아닌 항목에는 배움·다음 계획 문장�
   assert.doesNotMatch(c.d_problem ?? "", /배웠다/);
   assert.match(c.d_learning ?? "", /배웠다/);
 });
+
+test("표지 소개 첫 문장: 이음말로 시작하는 문장은 피하고, 그것뿐이면 이음말을 뗀다", async () => {
+  const { introSentence } = await import("../../components/portfolio/compose.ts");
+  assert.equal(introSentence("그리고 프로토타입을 구상했다. 비건이 겪는 정보 불편을 문제로 정리했다."), "비건이 겪는 정보 불편을 문제로 정리했다.");
+  assert.equal(introSentence("그리고 프로토타입을 구상하고 문제정의 문장을 생각해보았다."), "프로토타입을 구상하고 문제정의 문장을 생각해보았다.");
+  assert.equal(introSentence("하지만, 설문을 다시 만들었다."), "설문을 다시 만들었다.");
+  assert.equal(introSentence(""), "");
+});
+
+test("자동 초안 분량 맞추기: 문장 단위로 권장 길이 안에서 자르고, 첫 문장은 남긴다", async () => {
+  const { fitToLength } = await import("../../components/portfolio/compose.ts");
+  const t = "첫 문장은 비건 정보 불편을 정리했다. 두 번째 문장은 설문을 만들었다. 세 번째 문장은 인터뷰를 했다. 네 번째 문장은 시안을 만들었다.";
+  const out = fitToLength(t, 40);
+  assert.ok(out.length <= 45, out);
+  assert.ok(out.startsWith("첫 문장은"));
+  assert.ok(!out.includes("네 번째"));
+  assert.equal(fitToLength("짧은 글.", 40), "짧은 글.");
+  const long = "아주 긴 첫 문장 하나만 있는데 이것은 권장 길이를 넘는 문장이지만 첫 문장이라 남겨야 한다.";
+  assert.equal(fitToLength(long, 10), long);
+});
+
+test("표지 소개 첫 문장: 기록 발췌의 따옴표 찌꺼기를 걷어 낸다", async () => {
+  const { introSentence } = await import("../../components/portfolio/compose.ts");
+  assert.equal(introSentence('문제정의 시간에 "비건 정보가 부족하다","레시피가 어렵다"는 의견을 모았다.'), "문제정의 시간에 비건 정보가 부족하다, 레시피가 어렵다는 의견을 모았다.");
+});
+
+test("회귀: 상세형 목표에 향후 계획을, 의사결정에 '수정했다'를 넣지 않는다 (D058, 제안 B)", () => {
+  const s = src({
+    records: [
+      { id: "r1", title: "a", text: "나는 안내문 문구를 수정했다. 다음 학기에 설문을 진행할 계획이다." },
+      { id: "r2", title: "b", text: "팀은 반납 위치를 정하기로 했다." },
+    ],
+  });
+  const c = fillMissing(undefined, s, "detailed");
+  assert.ok(!/계획이다/.test(c.d_goal ?? ""), "d_goal 에 향후 계획 혼입");
+  assert.ok(!/수정했다/.test(c.d_decision ?? ""), "d_decision 에 수정 문장 혼입");
+  assert.match(c.d_decision ?? "", /정하기로 했다/);
+});
+
+test("회귀: 본인이 수정했다는 문장만으로 d_feedback 을 채우지 않는다 (D058, 제안 B)", () => {
+  const s = src({ records: [{ id: "r1", title: "a", text: "나는 안내문 문구를 수정했다. 안내문을 완성했다." }] });
+  assert.equal(fillMissing(undefined, s, "detailed").d_feedback, "");
+});

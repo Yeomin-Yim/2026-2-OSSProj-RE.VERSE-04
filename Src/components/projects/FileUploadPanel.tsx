@@ -37,7 +37,7 @@ const sizeText = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b /
 const STATUS_TEXT: Record<Status, string> = {
   ready: "올릴 준비됨",
   uploading: "올리는 중…",
-  saving: "저장하는 중…",
+  saving: "읽고 저장하는 중…",
   done: "저장됨",
   error: "실패",
 };
@@ -63,7 +63,8 @@ export function FileUploadPanel({ projectId, onClose, onBusyChange }: { projectI
       const kind = ACCEPT[extOf(file.name)];
       if (!kind) { bad.push(`${file.name} — PDF, DOCX, JPG, PNG, WEBP만 올릴 수 있어요`); continue; }
       if (file.size > MAX_BYTES) { bad.push(`${file.name} — 30MB보다 커요 (${sizeText(file.size)})`); continue; }
-      if (file.size === 0) { bad.push(`${file.name} — 빈 파일이에요`); continue; }
+      // 100바이트도 안 되면 내용이 없는 파일(빈 PDF 등) — 올리기 전에 빼 둔다 (D054)
+      if (file.size < 100) { bad.push(`${file.name} — 내용이 없는 빈 파일이에요`); continue; }
       next.push({
         key: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 7)}`,
         file,
@@ -159,9 +160,7 @@ export function FileUploadPanel({ projectId, onClose, onBusyChange }: { projectI
                 ) : (
                   <b>{it.title || it.file.name}</b>
                 )}
-                <small>
-                  {it.file.name} · {sizeText(it.file.size)} · {it.kind === "photo" ? "사진은 파일만 저장 (글자를 읽지 않아요)" : "글을 추출해 분석해요"}
-                </small>
+                {/* 제목과 상태만. 알아야 할 일이 있을 때만 한 줄 (D054) */}
                 {it.message && <small className="msg">{it.message}</small>}
               </div>
               <span className="st">

@@ -1,0 +1,15 @@
+# 줄바꿈 통일: 저장소에는 LF 로 저장하고, 각자 컴퓨터(Windows=CRLF)에서는 git 이 알아서 바꾼다.
+# 이게 없으면 Windows 에서 연 파일이 내용은 같아도 줄바꿈 때문에 '수정됨'으로 잔뜩 보인다.
+* text=auto
+
+# 바이너리는 줄바꿈 변환 금지
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.zip binary

@@ -1,8 +1,11 @@
-import { hash, toSentences } from "@/lib/core/index.ts";
+import { carryPages, hash, toPagedSentences, toSentences, type Sentence } from "@/lib/core/index.ts";
 import type { Db } from "../auth";
 import { loadDictionary } from "../dictionary";
 
-const MAX_CHARS = 20000;
+/** record_versions 글 칸의 DB 제약(0001). 넘는 글은 칸에 앞부분만 두고, 문장(sentences)에 전체를 담는다 (D053) */
+export const TEXT_COLUMN_MAX = 20000;
+/** 한 노트의 안전 상한 (긴 보고서 PDF 50쪽도 넉넉히) */
+const MAX_CHARS = 300000;
 
 export interface NewRecord {
   project_id: string;
@@ -19,6 +22,8 @@ export interface NewRecord {
   id?: string;
   /** 첨부 파일. 이때 text 는 파일에서 추출한 글이라 extracted_text 에 저장한다 (lib/server/projects/files.ts) */
   file?: VersionFile;
+  /** PDF 의 쪽별 글. 있으면 문장마다 쪽 번호(page)를 적는다 (D061). text 는 이것을 이은 글이어야 한다 */
+  pageTexts?: string[];
 }
 
 /** 버전에 붙은 파일. 본문을 고쳐 새 버전을 만들어도 그대로 따라간다 */
@@ -55,7 +60,9 @@ export async function createRecord(db: Db, input: NewRecord): Promise<string> {
   if (error) throw new Error(error.message);
 
   try {
-    await addVersion(db, { ...record, project_id: input.project_id }, 1, input.text, input.file && { ...input.file, extracted: true });
+    await addVersion(db, { ...record, project_id: input.project_id }, 1, input.text, input.file && { ...input.file, extracted: true }, {
+      pageTexts: input.pageTexts,
+    });
   } catch (e) {
     // 버전 없는 빈 기록이 남지 않게 지운다 (파일은 남겨 둔다: 다시 시도할 때 같은 경로를 쓴다)
     await db.from("records").delete().eq("id", record.id);
@@ -73,7 +80,7 @@ export async function updateRecordText(db: Db, recordId: string, text: string): 
 
   const { data: record, error } = await db
     .from("records")
-    .select("id, no, project_id, current_version, record_versions ( version, body_hash, file_path, file_mime, page_count )")
+    .select("id, no, project_id, current_version, record_versions ( version, body_hash, file_path, file_mime, page_count, sentences )")
     .eq("id", recordId)
     .single();
   if (error) throw new Error(error.message);
@@ -85,7 +92,28 @@ export async function updateRecordText(db: Db, recordId: string, text: string): 
   const version = record.current_version + 1;
   // 파일 기록이면 고친 본문은 raw_text 에, 파일은 새 버전에도 그대로 붙인다
   const file = latest?.file_path ? { file_path: latest.file_path, file_mime: latest.file_mime!, page_count: latest.page_count, extracted: false } : undefined;
-  await addVersion(db, record, version, text, file);
+  // 고치지 않은 문장은 원본 쪽 번호를 이어받는다 (D061)
+  await addVersion(db, record, version, text, file, { prevSentences: (latest?.sentences ?? []) as Sentence[] });
+  return version;
+}
+
+/**
+ * 원본 파일에서 다시 읽은 글로 새 버전을 만든다 (D061: 쪽 번호·줄 나눔이 생기기 전에 올린 PDF 용).
+ * 돌려주는 값: 새 버전 번호. 글이 같으면 null
+ */
+export async function addExtractedVersion(db: Db, recordId: string, text: string, pageTexts?: string[]): Promise<number | null> {
+  assertLength(text);
+  const { data: record, error } = await db
+    .from("records")
+    .select("id, no, project_id, current_version, record_versions ( version, body_hash, file_path, file_mime, page_count )")
+    .eq("id", recordId)
+    .single();
+  if (error) throw new Error(error.message);
+  const latest = record.record_versions.find((v) => v.version === record.current_version);
+  if (!latest?.file_path) throw new Error("파일이 없는 기록이에요.");
+  if (latest.body_hash === hash(text) && !pageTexts?.length) return null;
+  const version = record.current_version + 1;
+  await addVersion(db, record, version, text, { file_path: latest.file_path, file_mime: latest.file_mime!, page_count: latest.page_count, extracted: true }, { pageTexts });
   return version;
 }
 
@@ -129,9 +157,12 @@ async function addVersion(
   version: number,
   text: string,
   file?: VersionFile & { extracted: boolean },
+  pages: { pageTexts?: string[]; prevSentences?: Sentence[] } = {},
 ) {
   const { dict, tagger } = await loadDictionary(db);
-  const sentences = toSentences(text, record.no, version);
+  const sentences = pages.pageTexts?.length
+    ? toPagedSentences(pages.pageTexts, record.no, version)
+    : carryPages(toSentences(text, record.no, version), pages.prevSentences ?? []);
   const tags = tagger.tagSentences(sentences);
 
   const { data: row, error: versionError } = await db
@@ -141,7 +172,7 @@ async function addVersion(
       version,
       body_hash: hash(text),
       sentences,
-      ...(file?.extracted ? { extracted_text: text } : { raw_text: text }),
+      ...(file?.extracted ? { extracted_text: text.slice(0, TEXT_COLUMN_MAX) } : { raw_text: text.slice(0, TEXT_COLUMN_MAX) }),
       ...(file && { file_path: file.file_path, file_mime: file.file_mime, page_count: file.page_count }),
     })
     .select("id")

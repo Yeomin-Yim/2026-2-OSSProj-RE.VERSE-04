@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   axisWeights,
+  buildStudentEvidence,
   buildAxes,
   cleanAxes,
   cleanCanonical,
@@ -16,8 +17,11 @@ import {
   extractCandidates,
   filterProjectRecords,
   keywordCode,
+  keywordFingerprint,
   pickCandidates,
   resolve,
+  reusableStop,
+  sameMeaningByForm,
   screen,
   toNoun,
   type AiJudgment,
@@ -51,14 +55,22 @@ function memoryStore(): KeywordStore & { dict: DictKeyword[]; aliases: Map<strin
     dict: [] as DictKeyword[],
     aliases: new Map<string, CachedAlias>(),
     learned: 0,
+    contexts: new Map<string, CachedAlias>(),
+    contextCache: true, // 이 가짜 저장소는 문맥 판정 캐시가 있다 (0015 적용 후의 동작)
     async loadDictionary() { return [...s.dict]; },
+    async loadAliasDecisions(surfaces: string[]) {
+      return new Map(surfaces.filter((x) => s.aliases.has(x)).map((x) => [x, s.aliases.get(x)!]));
+    },
+    async loadContextDecisions(keys: string[]) {
+      return new Map(keys.filter((x) => s.contexts.has(x)).map((x) => [x, s.contexts.get(x)!]));
+    },
     async loadAliases(surfaces: string[]) {
       return new Map(surfaces.filter((x) => s.aliases.has(x)).map((x) => [x, s.aliases.get(x)!]));
     },
     async saveEmbeddings(items: { surface: string; vector: Vec }[]) {
       for (const i of items) if (!s.aliases.has(i.surface)) s.aliases.set(i.surface, { surface: i.surface, decision: null, keyword_id: null, context_free: true, vector: i.vector });
     },
-    async learn(created: { canonical: string; category: DictKeyword["category"]; vector: Vec; axes: string[] }[], aliases: { surface: string; decision: "keyword" | "stop"; canonical: string | null; context_free: boolean }[], axesFor: { canonical: string; axes: string[] }[] = []) {
+    async learn(created: { canonical: string; category: DictKeyword["category"]; vector: Vec; axes: string[] }[], aliases: { surface: string; decision: "keyword" | "stop"; canonical: string | null; context_free: boolean }[], axesFor: { canonical: string; axes: string[] }[] = [], contexts: { key: string; surface: string; decision: "keyword" | "stop"; canonical: string | null }[] = []) {
       s.learned++;
       for (const c of created) {
         if (!s.dict.some((d) => d.canonical.toLowerCase() === c.canonical.toLowerCase())) {
@@ -74,6 +86,8 @@ function memoryStore(): KeywordStore & { dict: DictKeyword[]; aliases: Map<strin
         const prev = s.aliases.get(a.surface);
         s.aliases.set(a.surface, { surface: a.surface, decision: a.decision, keyword_id: kw?.id ?? null, context_free: a.context_free, vector: prev?.vector ?? null });
       }
+      for (const c of contexts) s.contexts.set(c.key, { surface: c.surface, decision: c.decision,
+        keyword_id: s.dict.find((d) => d.canonical === c.canonical)?.id ?? null, context_free: true, vector: null });
       return new Map(s.dict.map((d) => [d.canonical, d.id]));
     },
   };
@@ -145,7 +159,7 @@ test("후보: 명사와 붙은 명사구를 뽑고, 불용어는 빼고, 문장 
   assert.ok(by.has("데이터 분석"));
   assert.deepEqual(by.get("데이터 분석")!.sids, ["S1", "S2"]);
   assert.ok(by.has("python"));
-  assert.ok(!by.has("이번") && !by.has("프로젝트") && !by.has("진행"));
+  assert.ok(!by.has("이번") && by.has("프로젝트") && !by.has("진행"));
   assert.equal(c[0].count >= c.at(-1)!.count, true); // 많이 나온 순서
 });
 
@@ -264,14 +278,94 @@ test("파이프라인: 처음엔 AI 가 판정하고, 같은 기록을 다시 �
   assert.equal(second.stats.embedded, 0); // 표현 임베딩도 다시 만들지 않는다
 });
 
-test("파이프라인: AI 가 실패해도 거름망에서 처리한 키워드는 남기고, 모호한 것은 배우지 않는다", async () => {
+test("파이프라인: AI 실패는 성공 결과로 확정하지 않고 기존 판정을 보존한다", async () => {
   const store = memoryStore();
   store.dict.push({ id: 1, canonical: "Python", category: "tech", vector: fakeVec("python") });
   const d = deps(store, async () => { throw new Error("timeout"); });
-  const r = await runKeywordPipeline({ mode: "student", title: "잔반", sentences: RECORD }, d);
-  assert.deepEqual(r.keywords.map((k) => k.canonical), ["Python"]);
-  assert.ok(r.problems.some((p) => p.includes("timeout")));
+  await assert.rejects(runKeywordPipeline({ mode: "student", title: "잔반", sentences: RECORD }, d), /AI 검증 실패: timeout/);
+  assert.deepEqual(store.dict.map((k) => k.canonical), ["Python"]);
   assert.ok([...store.aliases.values()].every((a) => a.decision === null));
+});
+
+test("안전한 불용어만 후보 제한 전에 버리고, 문맥 표현은 다시 판정한다", async () => {
+  assert.equal(reusableStop("그래도", { surface: "그래도", decision: "stop", keyword_id: null, context_free: true }), true);
+  assert.equal(reusableStop("사회", { surface: "사회", decision: "stop", keyword_id: null, context_free: true }), false);
+  const store = memoryStore();
+  store.aliases.set("사회", { surface: "사회", decision: "stop", keyword_id: null, context_free: true, vector: fakeVec("사회") });
+  const calls: JudgeInput[] = [];
+  const d = deps(store, fakeJudge({ 사회: { decision: "new", keyword: "사회 문제", category: "topic" } }, calls));
+  const input = { mode: "student" as const, title: "지역 사회 탐구", sentences: [S("S1", "지역 사회 문제를 탐구했다.")] };
+  const first = await runKeywordPipeline(input, d);
+  assert.ok(first.keywords.some((k) => k.canonical === "사회 문제"));
+  assert.equal(calls.length, 1);
+  const second = await runKeywordPipeline(input, d);
+  assert.ok(second.keywords.some((k) => k.canonical === "사회 문제"));
+  assert.equal(calls.length, 1, "같은 근거·제목·판정 버전은 문맥 캐시를 재사용한다");
+});
+
+test("유사도만으로 관련 개념을 동의어로 합치지 않는다", () => {
+  assert.equal(sameMeaningByForm("데이터분석", "데이터 분석"), true);
+  assert.equal(sameMeaningByForm("파이썬", "Python"), true);
+  assert.equal(sameMeaningByForm("인공지능", "머신러닝"), false);
+  const dict: DictKeyword[] = [{ id: 1, canonical: "인공지능", category: "tech", vector: unit(1, 0) }];
+  const verdict = screen([scored("머신러닝", unit(1, 0))], new Map(), dict);
+  assert.equal(verdict[0].kind, "ambiguous");
+});
+
+test("기존 사전 키워드라도 계획 문장만 있으면 수행으로 자동 채택하지 않는다", async () => {
+  const store = memoryStore();
+  store.dict.push({ id: 1, canonical: "프로토타입", category: "output", vector: fakeVec("프로토타입") });
+  store.aliases.set("프로토타입", { surface: "프로토타입", decision: "keyword", keyword_id: 1,
+    context_free: true, vector: fakeVec("프로토타입") });
+  const calls: JudgeInput[] = [];
+  const d = deps(store, fakeJudge({}, calls));
+  const input = { mode: "student" as const, title: "제품 구상", sentences: [S("S1", "프로토타입을 만들 계획이었다.")] };
+  const first = await runKeywordPipeline(input, d);
+  assert.ok(calls[0].items.some((i) => i.text === "프로토타입"));
+  assert.ok(!first.keywords.some((k) => k.canonical === "프로토타입"));
+  await runKeywordPipeline(input, d);
+  assert.equal(calls.length, 1, "같은 계획 근거의 판정은 문맥 캐시로 재사용한다");
+});
+
+test("기록 제목의 희소한 표현은 본문에 있을 때만 검토 후보에 올린다", async () => {
+  const store = memoryStore();
+  const calls: JudgeInput[] = [];
+  const filler = Array.from({ length: 80 }, (_, i) => `${String.fromCharCode(0xac00 + i)}나기술`).join(". ");
+  const body = `${filler}. 프로토타입을 제작했다.`;
+  const all = extractCandidates([S("S1", body)], 10_000);
+  assert.ok(all.findIndex((c) => c.surface === "프로토타입") >= 60);
+  const d = deps(store, fakeJudge({ 프로토타입: { decision: "new", keyword: "프로토타입", category: "output" } }, calls));
+  await runKeywordPipeline({ mode: "student", title: "제품 탐구", recordTitles: [{ title: "프로토타입 제작", sids: ["S1"] }], sentences: [S("S1", body)] }, d);
+  assert.ok(calls.some((c) => c.items.some((i) => i.text === "프로토타입")));
+});
+
+test("공통 학생 데이터는 현재 버전의 원문 근거와 출처만 제공하고 수행 여부를 추정하지 않는다", () => {
+  const rows = buildStudentEvidence(
+    [{ id: "r1", project_id: "p1", version_id: "v2" }],
+    [{ record_version_id: "v1", source: "ai", tags: [{ code: "K:Python", sid: "S1" }] },
+      { record_version_id: "v2", source: "ai", tags: [
+        { code: "K:Python", sid: "S2", matched: "파이썬" },
+        { code: "K:삭제", sid: "S2", removed: true },
+      ] }],
+    [{ id: 2, canonical: "Python", category: "tech" }],
+  );
+  assert.equal(rows.length, 1);
+  assert.deepEqual({ id: rows[0].keywordId, source: rows[0].source, original: rows[0].original,
+    execution: rows[0].execution }, { id: 2, source: "ai", original: "파이썬", execution: "unverified" });
+});
+
+test("갱신 지문은 신규·수정·삭제와 프로젝트 제목·주제 변경을 구별한다", () => {
+  const project = { title: "환경 탐구", topic: "지역" };
+  const a = { id: "r1", title: "설문", version_id: "v1", sentences: [{ hash: "a" }] };
+  const key = (p: typeof project, rs: typeof a[]) => keywordFingerprint(p, rs, ["kw", "judge"]);
+  const original = key(project, [a]);
+  assert.equal(key(project, [a]), original);
+  assert.notEqual(key({ ...project, title: "안전 탐구" }, [a]), original);
+  assert.notEqual(key({ ...project, topic: "학교" }, [a]), original);
+  assert.notEqual(key(project, [{ ...a, title: "면담" }]), original);
+  assert.notEqual(key(project, [{ ...a, version_id: "v2" }]), original);
+  assert.notEqual(key(project, [a, { id: "r2", title: "보고", version_id: "v1", sentences: [{ hash: "b" }] }]), original);
+  assert.notEqual(key(project, []), original);
 });
 
 test("파이프라인: AI 가 만든 새 키워드가 기존 키워드와 같은 뜻이면 사전에 새로 넣지 않고 합친다", async () => {
@@ -516,4 +610,93 @@ test("후보 고르기: 제목에 있는 말은 관련도가 낮아도 먼저 �
   const vectors = new Map([["영상", v(1, 0)], ["염증성질환", v(0.05, 1)]]);
   const r = pickCandidates(cands, vectors, v(1, 0), 1, { minRelevance: 0.2, mmrLambda: 0.7 }, new Set(["염증성질환"]));
   assert.deepEqual(r.map((x: { surface: string }) => x.surface), ["염증성질환"]);
+});
+
+test("기록 0건 정리와 A→B→A 재처리, 그래프 참조 변경을 감지한다", async () => {
+  const { needsKeywordRefresh, sameRecordVersionRefs, keywordFingerprint } = await import("../../lib/core/index.ts");
+  const project = { title: "A", topic: null };
+  const record = { id: "r1", title: "메모", version_id: "v1", sentences: [{ hash: "h1" }] };
+  const a = keywordFingerprint(project, [record], ["kw", "judge", "model", "embed", "512", "dict-v1"]);
+  const b = keywordFingerprint({ ...project, title: "B" }, [record], ["kw", "judge", "model", "embed", "512", "dict-v1"]);
+  const empty = keywordFingerprint(project, [], ["kw", "judge", "model", "embed", "512", "dict-v1"]);
+  assert.ok(needsKeywordRefresh(0, empty, a));
+  assert.ok(!needsKeywordRefresh(0, empty));
+  assert.ok(needsKeywordRefresh(1, a, b));
+  assert.ok(!needsKeywordRefresh(1, a, a));
+  assert.ok(sameRecordVersionRefs(["v2", "v1"], ["v1", "v2"]));
+  assert.ok(!sameRecordVersionRefs(["v1"], []));
+  const baseline = ["kw", "judge", "model", "embed", "512", "dict-v1"];
+  for (const i of [1, 2, 3, 4, 5]) {
+    const changed = [...baseline]; changed[i] += "-new";
+    assert.notEqual(a, keywordFingerprint(project, [record], changed));
+  }
+});
+
+test("기록을 모두 지운 프로젝트는 빈 결과를 만들며 임베딩·판정 API를 부르지 않는다", async () => {
+  const result = await runKeywordPipeline({ mode: "student", title: "빈 프로젝트", sentences: [] }, {
+    store: memoryStore(),
+    embed: async () => { throw new Error("empty project must not embed"); },
+    judge: async () => { throw new Error("empty project must not judge"); },
+  });
+  assert.deepEqual(result.tags, []);
+  assert.equal(result.stats.embedded, 0);
+  assert.equal(result.usage, null);
+});
+
+test("문맥 판정 캐시가 없으면 예전 불용어 판정을 그대로 쓰고 AI 에 다시 묻지 않는다 (D057)", async () => {
+  const store = Object.assign(memoryStore(), { contextCache: false });
+  store.aliases.set("사회", { surface: "사회", decision: "stop", keyword_id: null, context_free: true, vector: fakeVec("사회") });
+  const calls: JudgeInput[] = [];
+  const d = deps(store, fakeJudge({ 사회: { decision: "new", keyword: "사회 문제", category: "topic" } }, calls));
+  const input = { mode: "student" as const, title: "탐구", sentences: [S("S1", "사회 시간에 탐구했다.")] };
+  await runKeywordPipeline(input, d);
+  await runKeywordPipeline(input, d);
+  assert.ok(!calls.some((c) => c.items.some((i) => i.text === "사회")), "캐시 없이 같은 말을 실행마다 다시 묻지 않는다");
+});
+
+test("스냅샷의 기록 순서는 DB(uuid 바이트 순)와 같은 코드 단위 순서 (D059)", async () => {
+  const { projectSnapshot } = await import("../../lib/core/keywords/refresh-key.ts");
+  const ids = ["b0000000-0000-4000-8000-000000000000", "0a000000-0000-4000-8000-000000000000", "a9000000-0000-4000-8000-000000000000"];
+  const snap = projectSnapshot({ title: "t", topic: null }, ids.map((id) => ({ id, title: id, version_id: null, sentences: [] })));
+  assert.deepEqual(snap.records.map((r) => r.id), [...ids].sort());
+});
+
+test("학생 기록 후보: 긴 문서 하나에 몰린 말보다 여러 기록에 나온 말이 앞선다 (D060)", async () => {
+  const { extractCandidates } = await import("../../lib/core/keywords/index.ts");
+  const long = Array.from({ length: 40 }, (_, i) => ({ sid: `N1·V1·S${i + 1}`, text: `사업계획서 내용을 정리했다 ${i}` }));
+  const notes = Array.from({ length: 5 }, (_, i) => ({ sid: `N${i + 2}·V1·S1`, text: "인터뷰 질문을 다듬었다" }));
+  const byCount = extractCandidates([...long, ...notes], 10_000);
+  const byRecord = extractCandidates([...long, ...notes], 10_000, { byRecord: true });
+  assert.ok(byCount.findIndex((c) => c.surface === "사업계획서") < byCount.findIndex((c) => c.surface === "인터뷰"), "예전: 많이 나온 순");
+  assert.ok(byRecord.findIndex((c) => c.surface === "인터뷰") < byRecord.findIndex((c) => c.surface === "사업계획서"), "D060: 기록 수 순");
+  assert.equal(byRecord.find((c) => c.surface === "사업계획서")?.capped, 3, "한 기록에서는 3번까지만 센다");
+});
+
+test("대표 글 순서: 기록마다 돌아가며 한 문장씩 (D060)", async () => {
+  const { roundRobinByRecord } = await import("../../lib/server/keywords/pipeline.ts");
+  const s = [{ sid: "N1·V1·S1" }, { sid: "N1·V1·S2" }, { sid: "N1·V1·S3" }, { sid: "N2·V1·S1" }, { sid: "N3·V1·S1" }];
+  assert.deepEqual(roundRobinByRecord(s).map((x) => x.sid), ["N1·V1·S1", "N2·V1·S1", "N3·V1·S1", "N1·V1·S2", "N1·V1·S3"]);
+});
+
+test("추천·연결: AI 꼬리표가 없는 기록의 규칙 태그는 살리고, 있는 기록에서는 섞지 않는다 (D060)", async () => {
+  const { forRecommend, forGraph } = await import("../../lib/core/keywords/index.ts");
+  const tags = new Map<string, string[]>([
+    ["A:M04", ["N1·V1·S1"]], ["K:설문", ["N1·V1·S1"]],
+    ["M04", ["N1·V1·S2"]], // AI 가 다룬 기록 1 → 버림
+    ["D02", ["N2·V1·S1"]], // AI 꼬리표가 없는 기록 2 → 살림
+  ]);
+  const rec = forRecommend([{ id: "p", tags }], "auto")[0].tags;
+  assert.deepEqual([...rec.keys()].sort(), ["D02", "M04"]);
+  assert.deepEqual(rec.get("M04"), ["N1·V1·S1"], "기록 1 의 규칙 태그 M04 근거는 섞이지 않는다");
+  const graph = forGraph([{ id: "p", tags }], "auto")[0].tags;
+  assert.ok(graph.has("D02") && graph.has("K:설문"));
+  assert.deepEqual([...forRecommend([{ id: "p", tags }], "keywords")[0].tags.keys()], ["M04"], "keywords 모드는 그대로 AI 꼬리표만");
+});
+
+test("공용 사전 조회: 한글 후보를 URL 한도 안으로 나눈다 (D060, 후보가 많은 프로젝트에서 fetch failed)", async () => {
+  const { chunkByUrlLength } = await import("../../lib/core/url-chunk.ts");
+  const words = Array.from({ length: 1000 }, (_, i) => `휠체어 이용자 영화관 접근성 문제 ${i}`);
+  const parts = chunkByUrlLength(words);
+  assert.equal(parts.flat().length, 1000);
+  for (const p of parts) assert.ok(p.map((w) => encodeURIComponent(w).length + 3).reduce((a, b) => a + b, 0) <= 6000);
 });

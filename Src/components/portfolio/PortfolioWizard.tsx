@@ -21,15 +21,15 @@ import { Notice } from "@/components/ui/Notice";
 import { Segmented } from "@/components/ui/Segmented";
 import { useToast } from "@/components/ui/Toast";
 import {
-  CHECK_LABEL, CHECK_ORDER, TEMPLATES, altRow, emptyAltRow, emptyProfile, period, promptsFor, templateList, topTags,
+  CHECK_LABEL, CHECK_ORDER, STRUCTURED_DRAFT_PROMPT, TEMPLATES, altRow, emptyAltRow, emptyProfile, period, promptsFor, templateList, topTags,
   type AltRow, type CheckKey, type PortfolioSource, type ProfileDraft, type ProjectDraft, type TemplateId,
 } from "@/lib/core/index.ts";
 import type { ProjectRow } from "@/lib/server/projects";
 import type { Portfolio } from "@/lib/server/student/portfolio";
 import {
-  altContent, edit, editedCount, fillMissing, originClass, photoFiles, profileFromRecords, refill, sectionsFor, totalLength, withEvidenceDefaults,
+  altContent, draftTexts, edit, editedCount, fillMissing, originClass, photoFiles, profileFromRecords, refill, sectionsFor, totalLength, withEvidenceDefaults,
   EVIDENCE_NO, META, ORIGIN_HINT, ORIGIN_LABEL,
-  type AiTexts, type ContentMap, type FileInfo, type ProjectContent, type SecKey, type SectionDef, type Variant,
+  type AiTexts, type ContentMap, type FileInfo, type ProjectContent, type SecKey, type SectionDef, type StructuredAiTexts, type Variant,
 } from "./compose";
 import { CoverImage } from "./CoverImage";
 import { AltSheet, type AltRowX } from "./Sheets";
@@ -44,16 +44,14 @@ type Progress = { stage: "save" | "draft" | "error"; targets: string[]; done: st
 const PROFILE = "__profile";
 const MAX = 1000;
 const pad = (n: number) => String(n).padStart(2, "0");
-const VARIANT_INFO: Record<Variant, { label: string; pages: string; target: number; desc: string; items: string[] }> = {
+const VARIANT_INFO: Record<Variant, { label: string; pages: string; target: number; desc: string }> = {
   simple: {
     label: "간단형", pages: "프로젝트당 약 1쪽", target: 700,
-    desc: "여러 프로젝트를 부담 없이 정리하는 1쪽 사례집",
-    items: ["프로젝트 정보 · 대표 이미지 · 한 줄 소개", "문제와 목표", "나의 역할", "실행 과정", "결과와 배움"],
+    desc: "여러 프로젝트를 한눈에 — 처음이면 이걸로",
   },
   detailed: {
     label: "상세형", pages: "프로젝트당 약 2~4쪽", target: 1800,
-    desc: "진학·면접·발표에서 경험을 깊이 설명하는 2쪽 구성",
-    items: ["배경과 문제 정의 · 역할과 기여", "탐구·실행 과정 · 시행착오와 해결", "피드백과 수정 · 결과와 성과", "증빙자료 · 배움과 성장 · 향후 방향"],
+    desc: "면접·발표에서 한 프로젝트를 깊게 설명할 때",
   },
 };
 
@@ -71,10 +69,12 @@ interface Props {
   initial: Portfolio;
   initialStep: Step;
   initialType: TemplateId | null;
+  /** 첫 방문: 이 프로젝트들로 바로 초안을 만든다 (D041). 비어 있으면 평소처럼 단계대로 */
+  autoPick?: string[];
   userName: string;
 }
 
-export function PortfolioWizard({ projects, initial, initialStep, initialType, userName }: Props) {
+export function PortfolioWizard({ projects, initial, initialStep, initialType, userName, autoPick = [] }: Props) {
   const toast = useToast();
   const sources = Object.fromEntries(projects.map((p) => [p.id, p.source]));
   const filesOf = Object.fromEntries(projects.map((p) => [p.id, p.files])) as Record<string, FileInfo[]>;
@@ -147,6 +147,14 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
 
   // 연결 그래프에서 서식을 골라 들어오면 그 서식을 저장
   useEffect(() => { if (initialType && initialType !== initial.template_id) queue({ template_id: initialType }, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // 첫 방문: 고르는 단계 없이 바로 초안 (D041). 형식·프로젝트는 편집 화면에서 바꾼다
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (autoStarted.current || !autoPick.length) return;
+    autoStarted.current = true;
+    setSelected(autoPick);
+    void build(autoPick);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** 내용 바꾸기 + 저장 예약 */
   const putContent = (next: ContentMap, v: Variant = variant) => { setContent(next); queue({ content: pack(next, v) }); };
@@ -185,19 +193,17 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
         <div className="type-grid tpl" role="radiogroup">
           {templateList().map((t) => {
             const on = t.id === type;
-            const bullets: [string, string][] = t.type === "portfolio"
-              ? [["간단형 · 상세형 중 선택", "프로젝트당 약 1~2쪽 / 약 2~4쪽"], ["표지 · 나의 소개 · 목차 · 성장 정리", "A4 세로 프로젝트 사례집, 미리보기 그대로 PDF 저장"], ["기록으로 채운 초안부터 시작", "고치고 싶은 문장만 고쳐요"]]
-              : t.bullets ?? [];
+            // 카드 = 이름 + 한 줄 + 작은 사실 한 줄. 쪽 수는 분량 카드(VARIANT_INFO)에만 (D051)
+            const meta = t.type === "portfolio"
+              ? "A4 가로 · PDF로 저장 · 분량은 아래에서"
+              : "학교가 정한 칸 그대로 · 칸마다 기록에서 찾은 문장";
             return (
               <button key={t.id} className={"type-card tpl" + (on ? " sel" : "")} role="radio" aria-checked={on}
                 onClick={() => { setType(t.id); queue({ template_id: t.id }); }}>
                 <span className="radio"><Icon name="check" /></span>
                 <h3>{t.name}</h3>
-                <div className="d">{t.type === "portfolio" ? "내 프로젝트 기록으로 표지부터 증빙 부록까지 담은 A4 포트폴리오를 만들어요." : t.desc}</div>
-                <div className="body"><ul>
-                  {bullets.map(([b, s]) => <li key={b}><span className="ck"><Icon name="check" /></span><span><b>{b}</b><small>{s}</small></span></li>)}
-                </ul></div>
-                {t.type !== "portfolio" && <div className="ref">레퍼런스 · {t.ref}</div>}
+                <div className="d">{t.type === "portfolio" ? "내 기록으로 표지·프로젝트·성장 정리까지 자동으로 채워요." : t.desc}</div>
+                <div className="tpl-meta">{meta}</div>
               </button>
             );
           })}
@@ -214,7 +220,6 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
                     <span className="vc-head"><b>{info.label}</b><small>{info.pages}</small></span>
                     <span className="vc-desc">{info.desc}</span>
                     <span className="vc-pages" aria-hidden="true">{v === "simple" ? <i /> : <><i /><i /></>}</span>
-                    <ol>{info.items.map((x) => <li key={x}>{x}</li>)}</ol>
                   </button>
                 );
               })}
@@ -232,24 +237,24 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
   }
 
   // ───── AI 초안 (기존 draftProject). 실패하면 이유(문자열)를 돌려준다
-  async function aiDraft(pid: string): Promise<AiTexts | string> {
+  async function aiDraft(pid: string): Promise<StructuredAiTexts | string> {
     if (!idRef.current) return "포트폴리오가 아직 저장되지 않았어요";
     const r = await draftProject(idRef.current, pid);
     if (!r.ok) return r.message;
-    return { problem: r.data.problem.text, role: r.data.role.text, result: r.data.result.text };
+    return draftTexts(r.data); // 간단형 6 + 상세형 10 칸 (D058)
   }
 
   /** 처음 담는 프로젝트의 초안: 간단형·상세형 둘 다 채운다 (형식을 바꿔도 AI 를 다시 부르지 않게) */
-  const firstDraft = (pid: string, ai: AiTexts | null, base?: ProjectContent) =>
-    withEvidenceDefaults(refill(refill(base, sources[pid], "simple", { ai }), sources[pid], "detailed", { ai }), filesOf[pid] ?? []);
+  const firstDraft = (pid: string, structured: StructuredAiTexts | null, base?: ProjectContent) =>
+    withEvidenceDefaults(refill(refill(base, sources[pid], "simple", { structured }), sources[pid], "detailed", { structured }), filesOf[pid] ?? []);
 
   // ───── 2단계
   function toggle(pid: string) {
     setSelected((s) => (s.includes(pid) ? s.filter((x) => x !== pid) : [...s, pid]));
   }
-  async function build() {
-    if (!selected.length) return;
-    const nextOrder = [...order.filter((x) => selected.includes(x)), ...selected.filter((x) => !order.includes(x))];
+  async function build(pick: string[] = selected) {
+    if (!pick.length) return;
+    const nextOrder = [...order.filter((x) => pick.includes(x)), ...pick.filter((x) => !order.includes(x))];
     const isP = TEMPLATES[type].type === "portfolio";
     // 처음 담는 프로젝트만 초안을 새로 만든다. 이미 있는 글(고친 글 포함)은 그대로 둔다.
     const fresh = nextOrder.filter((pid) => !content[pid]);
@@ -289,12 +294,20 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
       aiTargets.forEach((pid, i) => { const r = results[i]; if (typeof r !== "string") merged[pid] = firstDraft(pid, r, merged[pid]); });
       const err = results.find((r): r is string => typeof r === "string");
       putContent(merged);
+      // 표지 소개는 AI 초안이 오기 전 기록 발췌로 먼저 만들어졌다. 학생이 아직 소개를 만든 적 없으면 AI 초안으로 다시 (D047)
+      if (!profile) {
+        const auto = profileFromRecords(nextOrder.map((p) => sources[p]), merged, variant);
+        const next = { ...nextProfile, ...auto };
+        setProfile(next); queue({ profile: next });
+      }
       toast(err ? `AI 초안을 받지 못한 프로젝트는 개요·기록 문장으로 채웠어요 (${err})` : "초안을 준비했어요 · 기록과 다른 곳이 없는지 확인해 주세요");
     } else {
       toast(isP ? "편집을 시작해요 · 이미 쓴 글은 그대로 두었어요" : "활동명·기간·활동내용 초안을 채웠어요");
     }
     setProgress(null);
     setStep(3);
+    // 첫 방문 자동 초안이면 완성된 문서부터 보여 준다 (D041): 학생이 원하는 건 결과물. 고치기는 그다음
+    if (autoStarted.current && pick === autoPick) setPreview(true);
   }
   function step2() {
     return (
@@ -329,7 +342,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
         )}
         <div className="pf-foot">
           <div className="msg"><span><b>{selected.length}개 선택</b><small>{tpl.type === "altform" ? "활동명·기간과 활동내용 초안을 프로젝트 기록에서 가져와요." : "RE:Cord가 기록을 바탕으로 초안을 먼저 채워 둬요. 기록에 없는 내용은 쓰지 않아요."}</small></span></div>
-          <button className="btn primary" disabled={!selected.length || save === "saving" || !!progress} onClick={build}>
+          <button className="btn primary" disabled={!selected.length || save === "saving" || !!progress} onClick={() => build()}>
             {progress ? <><span className="spinner" />준비하는 중…</> : tpl.type === "altform" ? <><Icon name="pen" />초안 채우고 편집 시작</> : <><Icon name="sparkle" />초안 만들기</>}
           </button>
         </div>
@@ -400,7 +413,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
   }
   /** AI 초안 다시 만들기 (학생이 누를 때만). 직접 고친 항목은 그대로 둔다 */
   async function redraft(pid: string) {
-    const c = content[pid], n = editedCount(c, variant);
+    const c = content[pid], n = editedCount(c, "simple") + editedCount(c, "detailed");
     const msg = n
       ? `직접 고친 ${n}개 항목은 그대로 두고, 나머지 항목만 새 초안으로 바꿀까요?`
       : "지금 초안을 새 초안으로 바꿀까요? (AI 초안 → 개요 → 기록 발췌 순서로 다시 채워요)";
@@ -408,9 +421,11 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     setDrafting(true);
     const r = await aiDraft(pid);
     setDrafting(false);
-    const ai = typeof r === "string" ? null : r;
-    putContent({ ...content, [pid]: refill(c, sources[pid], variant, { ai, prior: variant === "detailed" ? priorOf(c) : null }) });
-    toast(ai ? "새 초안으로 바꿨어요 · 기록과 다른 곳이 없는지 확인해 주세요" : `AI 초안을 받지 못해 개요·기록 문장으로 다시 채웠어요 (${r})`);
+    // 실패하면 지금 글을 그대로 둔다. 성공하면 두 형식을 함께 다시 채우되 직접 고친 칸은 지킨다 (D058)
+    if (typeof r === "string") { toast(`AI 초안을 받지 못했어요. 지금 글은 그대로 두었어요 (${r})`); return; }
+    const simple = refill(c, sources[pid], "simple", { structured: r });
+    putContent({ ...content, [pid]: refill(simple, sources[pid], "detailed", { structured: r, prior: priorOf(c) }) });
+    toast("새 초안으로 바꿨어요 · 기록과 다른 곳이 없는지 확인해 주세요");
   }
   /** 항목 하나를 기록(개요·원문 발췌)으로 다시 채우기 */
   function refillSec(pid: string, sec: SectionDef) {
@@ -427,10 +442,12 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     </span>
   );
   function prompts(keys: [TemplateId, PortfolioSource[]][], live = false) {
+    // 개발자용 지시문은 학생 화면에 보이지 않게 (D047). 주소에 ?dev=1 이면 보인다
+    if (typeof window === "undefined" || !new URLSearchParams(window.location.search).has("dev")) return null;
     return (
       <details className="prompt-box">
-        <summary>{live ? "프롬프트 보기 · AI 초안(문제·역할·결과)에 쓰는 지시문" : "프롬프트 보기 · AI 를 연결하면 보낼 지시문 (지금은 AI 미연결)"}</summary>
-        {keys.flatMap(([t, ps]) => Object.values(promptsFor(t, ps)).map((txt, i) => <pre key={t + i}>{txt}</pre>))}
+        <summary>{live ? "프롬프트 보기 · AI 초안에 쓰는 지시문" : "프롬프트 보기 · AI 를 연결하면 보낼 지시문 (지금은 AI 미연결)"}</summary>
+        {live ? <pre>{STRUCTURED_DRAFT_PROMPT}</pre> : keys.flatMap(([t, ps]) => Object.values(promptsFor(t, ps)).map((txt, i) => <pre key={t + i}>{txt}</pre>))}
       </details>
     );
   }
@@ -517,22 +534,23 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
       <div key={sec.key} className={"sec" + (v.trim() ? "" : " need")}>
         <h4 className="sec-h">
           {sec.no ? <span className="sec-no">{sec.no}</span> : <span className="sec-no sub" aria-hidden="true">·</span>}{sec.label}
-          {origin ? <span className={"origin-badge " + originClass(origin)} title={ORIGIN_HINT[origin]}>{ORIGIN_LABEL[origin]}</span>
-            : v.trim() ? <span className="origin-badge saved" title="이전에 저장한 글이에요.">저장된 글</span>
-            : <span className="origin-badge need">추가 확인 필요</span>}
-          <button className="btn ghost sec-refill" onClick={() => refillSec(pid, sec)} title="개요·기록 원문에서 이 항목을 다시 채워요">기록에서 다시 채우기</button>
+          {/* 출처는 작은 글씨로 (어디서 온 글인지는 신뢰의 근거라 지우지 않는다, D006·D047) */}
+          {origin ? <span className={"origin-badge quiet " + originClass(origin)} title={ORIGIN_HINT[origin]}>{ORIGIN_LABEL[origin]}</span>
+            : v.trim() ? <span className="origin-badge quiet saved" title="이전에 저장한 글이에요.">저장된 글</span>
+            : <span className="origin-badge need">비어 있음</span>}
+          <button className="icon-btn sec-refill" onClick={() => refillSec(pid, sec)} title="기록에서 이 칸을 다시 채우기" aria-label={`${sec.label} 기록에서 다시 채우기`}><Icon name="refresh" /></button>
         </h4>
         <div className="g">{sec.guide}</div>
         <div className="ta">
           {sec.single
             ? <input {...common} onChange={(e) => setSec(pid, sec.key, e.target.value)} />
             : <textarea {...common} rows={sec.rows} onChange={(e) => setSec(pid, sec.key, e.target.value)} />}
-          <span className={"cnt" + (over ? " soft-over" : "")}>{v.length} / 권장 {sec.soft}자</span>
+          <span className={"cnt" + (over ? " soft-over" : "")}>{over ? `${v.length}자 · 권장 ${sec.soft}자` : `${v.length}자`}</span>
         </div>
         {!v.trim() && (
           <div className="need-box">
             <Icon name="info" />
-            <span>기록에서 이 항목의 근거를 찾지 못해 비워 두었어요. <b>추가 확인이 필요해요.</b> 짧게 직접 적거나, <Link href={`/projects/${pid}`}>프로젝트 관리</Link>에서 관련 기록을 더해 주세요.</span>
+            <span>기록에서 찾지 못해 비워 뒀어요. 한두 문장 직접 적거나, <Link href={`/projects/${pid}`}>프로젝트</Link>에 관련 기록을 더해 주세요.</span>
           </div>
         )}
       </div>
@@ -643,20 +661,15 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
           <div className={"card panel edit-card" + (flash ? " flash" : "")}>
             <h3 className="edit-title"><span className="ord-no">{pad(pos + 1)}</span>{s.title}</h3>
             <div className="edit-meta">{period(s)} · <b className="ord-pos">{info.label} · 포트폴리오 {pageNo} · {pos + 1}/{order.length}번째 프로젝트</b></div>
-            <div className="draft-banner" role="note">
-              <Icon name="sparkle" />
-              <div>
-                <b>기존 프로젝트 기록을 바탕으로 초안을 준비했어요. 내용을 확인하고 자유롭게 수정해 보세요.</b>
-              </div>
-            </div>
             {legacy.has(cur) && (
               <div className="need-box" style={{ marginBottom: 8 }}>
                 <span><b>예전에 만든 초안이에요.</b> 지금 구성(상세형 목표·의사결정, 간단형 배운 점 등)으로 기록을 더 활용하려면 <b>초안 다시 만들기</b>를 눌러 주세요. 직접 고친 항목은 그대로 둬요.</span>
               </div>
             )}
             <div className="draft-tools">
-              <span className={"len-meter" + (len > info.target ? " over" : "")}>
-                지금 약 {len.toLocaleString()}자 · {info.pages} 권장 {info.target.toLocaleString()}자 안팎{empty ? ` · 추가 확인 필요 ${empty}개` : ""}
+              <span className={"len-meter" + (len > info.target * 1.2 ? " over" : "")}>
+                {len > info.target * 1.2 ? `조금 길어요 · ${info.pages}에 맞추려면 ${Math.round((len - info.target) / 10) * 10}자쯤 줄여 보세요` : `${info.pages}에 알맞은 분량이에요`}
+                {empty ? ` · 비어 있는 칸 ${empty}개` : ""}
               </span>
               <button className="btn sm" disabled={drafting} onClick={() => redraft(cur)}>
                 {drafting ? <><span className="spinner" />새 초안을 쓰는 중…</> : <><Icon name="sparkle" />초안 다시 만들기</>}

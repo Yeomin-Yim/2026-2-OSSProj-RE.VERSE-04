@@ -43,7 +43,9 @@ export async function signup(formData: FormData) {
 
   if (!name || !email) back("이름과 이메일을 적어 주세요.");
   if (password.length < 8) back("비밀번호는 8자 이상으로 적어 주세요.");
-  if (password !== String(formData.get("password2") ?? "")) back("비밀번호 확인이 같지 않아요.");
+  // 확인 칸은 '보기' 단추로 바뀌었다(D048). 옛 폼처럼 확인 칸이 오면 그때만 비교
+  const confirm = formData.get("password2");
+  if (confirm !== null && password !== String(confirm)) back("비밀번호 확인이 같지 않아요.");
 
   const supabase = await createClient();
   const origin = await siteUrl();
@@ -59,9 +61,33 @@ export async function signup(formData: FormData) {
   // 이메일 확인을 켜 둔 경우: 세션 없이 확인 메일만 간다. 이미 가입한 메일이면 identities 가 비어 온다
   if (!data.session) {
     if (!data.user?.identities?.length) back("이미 가입한 이메일이에요.");
-    redirect("/login?notice=" + encodeURIComponent("확인 메일을 보냈어요. 메일의 링크를 누른 뒤 로그인해 주세요."));
+    await rememberSignupEmail(email);
+    redirect("/signup?sent=1");
   }
   redirect("/projects");
+}
+
+// 가입 확인 메일을 보낸 주소: '메일함 확인' 단계에서 보여 주고 다시 보낼 때 쓴다. URL 에 이메일을 남기지 않으려고 쿠키로 (D048)
+const SIGNUP_EMAIL_COOKIE = "rc_signup_email";
+async function rememberSignupEmail(email: string) {
+  (await cookies()).set(SIGNUP_EMAIL_COOKIE, email, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 60, path: "/signup" });
+}
+export async function signupEmailSent(): Promise<string | null> {
+  return (await cookies()).get(SIGNUP_EMAIL_COOKIE)?.value ?? null;
+}
+
+/** 가입 확인 메일 다시 보내기 */
+export async function resendSignupMail() {
+  const email = await signupEmailSent();
+  if (!email) redirect("/signup?error=" + encodeURIComponent("다시 보낼 주소를 찾지 못했어요. 한 번 더 가입해 주세요."));
+  const supabase = await createClient();
+  const origin = await siteUrl();
+  const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: `${origin}/auth/confirm` } });
+  if (error) {
+    console.error("가입 메일 다시 보내기 실패:", error.message);
+    redirect("/signup?sent=1&error=" + encodeURIComponent(/rate|seconds/i.test(error.message) ? "조금 전에 보냈어요. 1분쯤 뒤에 다시 눌러 주세요." : "보내지 못했어요. 잠시 후 다시 시도해 주세요."));
+  }
+  redirect("/signup?sent=2");
 }
 
 export async function logout() {
@@ -88,7 +114,8 @@ export async function resetPassword(formData: FormData) {
   const password = String(formData.get("password") ?? "");
   const back = (msg: string) => redirect("/reset?error=" + encodeURIComponent(msg));
   if (password.length < 8) back("비밀번호는 8자 이상으로 적어 주세요.");
-  if (password !== String(formData.get("password2") ?? "")) back("비밀번호 확인이 같지 않아요.");
+  const confirm = formData.get("password2");
+  if (confirm !== null && password !== String(confirm)) back("비밀번호 확인이 같지 않아요.");
   const supabase = await createClient();
   const { error } = await supabase.auth.updateUser({ password });
   if (error) {

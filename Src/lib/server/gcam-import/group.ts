@@ -1,10 +1,12 @@
 // 거캠 회고록 묶기: 과목이 없는 칸(주로 오후)을 AI 가 프로젝트별 노트로 묶는다.
 // 결과 검증·바로잡기는 draft.ts 가 한다 (lib/core/gcam-import/gcam.ts 의 resolveAssignment).
 
-import { callJson } from "../openai.ts";
+import { callJson, hedged } from "../openai.ts";
 
 // 묶기는 업로드당 1번이라 품질 우선: 말차 36쪽 실측 medium 40~75초·빠뜨린 칸 0 / low 9초·빠뜨린 칸 5 (2026-11-23)
 const GROUP_EFFORT = (process.env.OPENAI_GROUP_EFFORT as "low" | "medium" | undefined) || "medium";
+/** 이 시간 안에 안 오면 같은 묶기 요청을 하나 더 보낸다 (D045). 14쪽 medium 실측 15·27·28·93초 */
+const GROUP_HEDGE_MS = Number(process.env.OPENAI_GROUP_HEDGE_MS || 35_000);
 
 /**
  * 프로젝트가 아닌 노트의 종류. 종류에 따라 코드가 자리를 정해 준다 (draft.ts):
@@ -141,10 +143,12 @@ export async function groupSessions(sessionsText: string, existing: ExistingProj
         .map((p) => [`- ${p.id}: ${p.title}`, p.topic && `  주제: ${p.topic}`, p.recent_notes?.length && `  최근 노트: ${p.recent_notes.join(" / ")}`].filter(Boolean).join("\n"))
         .join("\n")
     : "(없음)";
-  return callJson<GroupResult>(
+  // medium 은 보통 15~30초지만 가끔 90초를 넘는다(D045 실측). 35초 안에 안 오면 같은 요청을 하나 더 보내 먼저 온 것을 쓴다
+  return hedged((signal) => callJson<GroupResult>(
     "group",
     GROUP_SCHEMA,
     [{ type: "input_text", text: `${GROUP_PROMPT}\n\n## 기존 프로젝트\n${projects}\n\n## 기록 칸\n${sessionsText}` }],
     GROUP_EFFORT,
-  );
+    signal,
+  ), GROUP_HEDGE_MS);
 }

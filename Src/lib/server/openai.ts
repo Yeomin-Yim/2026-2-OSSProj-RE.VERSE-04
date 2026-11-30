@@ -23,6 +23,7 @@ export async function callJson<T>(
   schema: object,
   content: object[],
   effort: "none" | "minimal" | "low" | "medium" = "low",
+  signal?: AbortSignal,
 ): Promise<{ json: T; usage: Usage }> {
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw new Error("OPENAI_API_KEY 가 설정되지 않았어요.");
@@ -31,6 +32,7 @@ export async function callJson<T>(
   for (let attempt = 0; ; attempt++) {
     const res = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
+      signal,
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: MODEL,
@@ -94,4 +96,25 @@ export async function embedTexts(texts: string[]): Promise<{ vectors: number[][]
     }
   }
   return { vectors, tokens };
+}
+
+/**
+ * 꼬리 지연 줄이기 (D045): 첫 요청이 afterMs 안에 안 끝나면 같은 요청을 하나 더 보내 먼저 끝난 것을 쓰고 나머지는 취소한다.
+ * 같은 입력·같은 설정이라 품질은 그대로, 느린 경우에만 비용이 늘어난다.
+ */
+export async function hedged<T>(run: (signal: AbortSignal) => Promise<T>, afterMs: number): Promise<T> {
+  const controllers: AbortController[] = [];
+  const start = () => { const c = new AbortController(); controllers.push(c); return run(c.signal); };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const first = start();
+  const second = new Promise<T>((resolve, reject) => { timer = setTimeout(() => start().then(resolve, reject), afterMs); });
+  try {
+    // 하나가 실패해도 다른 하나가 성공하면 그것을 쓴다
+    return await Promise.any([first, second]);
+  } catch (e) {
+    throw e instanceof AggregateError ? e.errors[0] : e;
+  } finally {
+    clearTimeout(timer);
+    for (const c of controllers) c.abort();
+  }
 }

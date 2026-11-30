@@ -7,6 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useAction } from "@/components/ui/Toast";
 import { MoveNoteModal } from "./MoveNoteModal";
 import { NoteModal } from "./NoteModal";
+import { DRAGGING_CLASS, MOVE_FAILED, NOTE_MIME, type DraggedNote } from "./dragNote";
 import { kindIcon, kindLabel, ymd } from "./format";
 import type { ProjectRow, RecordView, TagInfo } from "./types";
 
@@ -18,15 +19,26 @@ interface Props {
   tagInfo?: TagInfo;
   /** 옮길 수 있는 내 프로젝트 목록. 없으면 '옮기기' 메뉴를 숨긴다 */
   projects?: ProjectRow[];
+  /** 처음부터 열어 둘 자료 (검색 결과 → ?record=, D034) */
+  openId?: string;
 }
 
-/** 자료 목록: 제목 · 유형 · 날짜 (내용 미리보기는 자료를 눌러 연 창에서). 한 줄마다 ⋮ 메뉴(내용 보기 · 결과물 표시 · 다른 프로젝트로 옮기기 · 삭제)가 있다. */
-export function NoteList({ records, empty, userName, projects }: Props) {
+/** 자료 목록: 제목 · 유형 · 날짜 (본문은 자료를 눌러 연 창에서, D035). 한 줄마다 ⋮ 메뉴(내용 보기 · 결과물 표시 · 다른 프로젝트로 옮기기 · 삭제)가 있다. */
+export function NoteList({ records, empty, userName, projects, openId }: Props) {
   const { pending, run } = useAction();
   const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null);
-  const [viewId, setViewId] = useState<string | null>(null);
+  const [viewId, setViewId] = useState<string | null>(openId ?? null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [moveId, setMoveId] = useState<string | null>(null);
+  /** 끌어서 다른 프로젝트에 놓은 자료: 서버 응답을 기다리지 않고 바로 숨긴다 (D066) */
+  const [gone, setGone] = useState<Set<string>>(new Set());
+
+  // 옮기기가 실패하면 숨긴 줄을 되살린다
+  useEffect(() => {
+    const onFail = (e: Event) => setGone((g) => { const n = new Set(g); n.delete((e as CustomEvent<string>).detail); return n; });
+    window.addEventListener(MOVE_FAILED, onFail);
+    return () => window.removeEventListener(MOVE_FAILED, onFail);
+  }, []);
 
   // 메뉴 바깥을 누르거나 Esc 를 누르면 닫는다
   useEffect(() => {
@@ -59,9 +71,25 @@ export function NoteList({ records, empty, userName, projects }: Props) {
 
   return (
     <div style={{ marginTop: 12 }}>
-      {records.map((r) => {
+      {records.filter((r) => !gone.has(r.id)).map((r) => {
         return (
-        <div className="note" key={r.id}>
+        <div
+          className={"note" + (canMove ? " draggable" : "")}
+          key={r.id}
+          draggable={canMove}
+          title={canMove ? "끌어서 왼쪽 프로젝트에 놓으면 옮겨져요" : undefined}
+          onDragStart={(e) => {
+            const note: DraggedNote = { id: r.id, title: r.title, projectId: r.project_id };
+            e.dataTransfer.setData(NOTE_MIME, JSON.stringify(note));
+            e.dataTransfer.effectAllowed = "move";
+            document.body.classList.add(DRAGGING_CLASS);
+            setMenu(null);
+          }}
+          onDragEnd={(e) => {
+            document.body.classList.remove(DRAGGING_CLASS);
+            if (e.dataTransfer.dropEffect === "move") setGone((g) => new Set(g).add(r.id));
+          }}
+        >
           <div className="ico"><Icon name={kindIcon(r.kind)} /></div>
           <button type="button" className="nm note-open" onClick={() => setViewId(r.id)} aria-label={`${r.title} 내용 보기`}>
             <b>
