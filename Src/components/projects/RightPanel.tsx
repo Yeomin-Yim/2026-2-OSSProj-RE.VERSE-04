@@ -23,7 +23,7 @@ interface Props {
   /** 개요 탭의 경험 요소 (학생 저장 > AI). 칩을 누르면 이 문장을 먼저 보여 준다 (D062) */
   overview: Overview;
   onShowOverview: () => void;
-  /** 예전 호출과 맞추려고 남겨 둔 값 (태그는 이 칸에서 뺐다, D040) */
+  /** 이 프로젝트의 태그와 문장 수. 칩 아래 '프로젝트 태그'로 보여 준다 (D070) */
   projectTags?: { code: string; count: number }[];
   tagInfo?: TagInfo;
   onEditProject: () => void;
@@ -264,6 +264,24 @@ export function RightPanel(props: Props) {
       </div>
       {project.start_date && (
         <p className="ready-period">기간 {ymd(project.start_date)} ~ {project.end_date ? ymd(project.end_date) : "진행 중"}</p>
+      )}
+
+      {/* 이 프로젝트 기록에서 잡힌 태그와 문장 수 (D040 에서 뺐다가 D070 에서 되살림). 이름 없는 내부 코드는 숨긴다 (D007) */}
+      {props.projectTags && props.tagInfo && (
+        <div className="proj-tags">
+          <b>프로젝트 태그</b>
+          {props.projectTags.length === 0 ? (
+            <p className="hint">기록을 저장하면 태그가 붙어요.</p>
+          ) : (
+            <div>
+              {[...props.projectTags].filter((t) => props.tagInfo![t.code]?.label).sort((a, b) => b.count - a.count).map((t) => (
+                <span key={t.code} className={"tag-chip " + (props.tagInfo![t.code]?.group ?? "")}>
+                  {props.tagInfo![t.code].label}<small>{t.count}</small>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

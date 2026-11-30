@@ -15,7 +15,6 @@ export function AddNoteModal({ projectId, initialKind = "link", onClose }: { pro
   const toast = useToast();
   const { pending, run } = useAction();
   const [kind, setKind] = useState<AddKind>(initialKind);
-  const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
   const [text, setText] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -30,8 +29,8 @@ export function AddNoteModal({ projectId, initialKind = "link", onClose }: { pro
     if (kind === "file") return;
     if (kind === "link" && !url.trim()) return toast("링크 주소를 입력해 주세요");
     if (kind === "memo" && !text.trim()) return toast("메모 내용을 입력해 주세요");
-    // 이름은 선택: 비우면 메모 첫 줄 · 링크 사이트 이름으로 (D050)
-    const name = title.trim() || autoTitle(kind, { url, text });
+    // 이름은 묻지 않는다: 메모 첫 줄 · 링크 사이트 이름으로 자동 (D050 · D070)
+    const name = autoTitle(kind, { url, text });
     run(
       () => addNote({ project_id: projectId, kind, title: name, url: kind === "link" ? url.trim() : "", text: text.trim() }),
       onClose,
@@ -51,7 +50,7 @@ export function AddNoteModal({ projectId, initialKind = "link", onClose }: { pro
         <FileUploadPanel projectId={projectId} onClose={close} onBusyChange={setUploading} />
       ) : (
         <>
-          {/* 꼭 필요한 칸(주소·메모 내용)을 맨 위에, 이름은 선택 (D050) */}
+          {/* 꼭 필요한 칸(주소·메모 내용)만. 이름은 자동 (D050 · D070) */}
           {kind === "link" && (
             <div className="field">
               <label htmlFor="add-note-url">링크 주소</label>
@@ -61,10 +60,6 @@ export function AddNoteModal({ projectId, initialKind = "link", onClose }: { pro
           <div className="field">
             <label htmlFor="add-note-text">{kind === "link" ? "설명 (선택)" : "메모 내용"}</label>
             <textarea id="add-note-text" value={text} onChange={(e) => setText(e.target.value)} autoFocus={kind === "memo"} placeholder={kind === "link" ? "어떤 자료인지 한두 줄 적으면 분석에 함께 써요." : "생각나는 대로 적어도 돼요. 분석에 함께 써요."} />
-          </div>
-          <div className="field">
-            <label htmlFor="add-note-title">이름 (비우면 자동)</label>
-            <input id="add-note-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={autoTitle(kind, { url, text })} />
           </div>
           <div className="modal-actions">
             <button className="btn" onClick={onClose}>취소</button>

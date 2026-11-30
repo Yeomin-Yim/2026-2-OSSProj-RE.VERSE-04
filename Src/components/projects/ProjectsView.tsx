@@ -216,6 +216,8 @@ export function ProjectsView(props: Props) {
             checks={props.checks}
             guides={props.guides}
             overview={overview}
+            projectTags={props.projectTags}
+            tagInfo={props.tagInfo}
             onShowOverview={() => setTab("overview")}
             onEditProject={() => setModal("edit")}
             onAddNote={() => openAdd("file")}
