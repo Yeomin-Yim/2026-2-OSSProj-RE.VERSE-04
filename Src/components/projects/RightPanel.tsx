@@ -4,7 +4,7 @@
 // 질문은 기록 확인 7항목 중 빈 것만, 한 번에 하나씩 보여 주고 최대 2개까지 (설계 원칙). 그 자리에서 답하면 메모 기록으로 저장.
 // 아래 '포트폴리오에 필요한 것' 7칸은 무엇이 확인됐고 무엇이 비었는지 보여 준다 (예전 '기록 확인').
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { saveAnswer, updateProject } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
@@ -131,6 +131,16 @@ export function RightPanel(props: Props) {
     : periodGuess ? `자료를 보니 ${md(project.start_date ?? guess.from)}부터 ${md(guess.to)}까지 한 것 같아. 맞아?`
     : g ? SAY[g.key].say : "이 프로젝트는 포트폴리오에 쓸 준비가 됐어!";
 
+  // 다른 프로젝트로 넘어가는 동안 위쪽(말풍선) 높이가 줄었다 늘었다 하지 않게, 넘어가기 직전 높이를 붙잡아 둔다 (D067)
+  // 넘어간 뒤에 재면 이미 줄어든 높이라, 평소에 그린 직후마다 높이를 기억해 둔다
+  const panelRef = useRef<HTMLDivElement>(null);
+  const lastHeight = useRef(0);
+  useLayoutEffect(() => {
+    if (!props.switchingTo && panelRef.current) lastHeight.current = panelRef.current.offsetHeight;
+  });
+  // eslint-disable-next-line react-hooks/refs -- 넘어가는 동안만 직전 높이를 그대로 쓴다
+  const holdStyle = props.switchingTo && lastHeight.current ? { minHeight: lastHeight.current } : undefined;
+
   // 말이 바뀔 때마다 말풍선만 처음부터 한 글자씩, 끝나면 버튼 (D064 · D066). 패널을 누르면 바로 끝까지
   const shownView = props.switchingTo ? null : view;
   const line = `${say}\u0000${shownView?.text ?? ""}`;
@@ -142,7 +152,7 @@ export function RightPanel(props: Props) {
   // 과목·일반 활동은 '수업 기록을 모으는 곳'. 포트폴리오 항목(역할·문제…)을 묻는 건 말이 안 된다
   if (props.classLike) {
     return (
-      <div className={"card panel mascot-panel" + (props.switchingTo ? " switching" : "")}>
+      <div ref={panelRef} style={holdStyle} className={"card panel mascot-panel" + (props.switchingTo ? " switching" : "")}>
         <div className="mascot-row">
           <Mascot />
           <div className="mascot-bubble" role="status" aria-live="polite">
@@ -160,6 +170,8 @@ export function RightPanel(props: Props) {
 
   return (
     <div className={"card panel mascot-panel" + (props.switchingTo ? " switching" : "")} onClick={skipTyping}>
+      {/* 말풍선 · 정리된 문장 · 버튼. 넘어가는 동안 이 부분 높이를 붙잡아 아래 칩이 위아래로 튀지 않게 (D067) */}
+      <div ref={panelRef} style={holdStyle} className="mascot-top">
       <div className="mascot-row">
         <Mascot mood={!g && !answering ? "happy" : undefined} />
         <div className="mascot-bubble" role="status" aria-live="polite">
@@ -224,6 +236,8 @@ export function RightPanel(props: Props) {
           <Link className="btn sm primary" href="/portfolio"><Icon name="file" />포트폴리오 만들기</Link>
         </div>
       )}
+
+      </div>
 
       <div className="ready-head">
         <b>포트폴리오에 필요한 것</b>

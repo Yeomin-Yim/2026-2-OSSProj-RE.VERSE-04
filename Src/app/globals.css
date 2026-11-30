@@ -1036,8 +1036,20 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .imp-result .modal-actions{margin-top:16px}
 
 /* ───── 프로젝트 관리: 이야기 · 마스코트 (D040) ───── */
-.mascot{position:relative;display:inline-block;flex:none;border-radius:50%;overflow:hidden;background:#14100E;box-shadow:0 6px 16px rgba(20,16,14,.18)}
-.mascot.happy{box-shadow:0 0 0 3px var(--yellow),0 6px 16px rgba(20,16,14,.18)}
+/* 마스코트 (D068): 검은 바탕은 가장자리가 번지는 어두운 후광으로. 준비 완료(happy)는 노란 빛이 숨 쉬듯 */
+.mascot{position:relative;display:inline-block;flex:none;isolation:isolate}
+.mascot-core{position:absolute;inset:0;border-radius:50%;overflow:hidden;z-index:2;
+  -webkit-mask-image:radial-gradient(circle closest-side,#000 70%,rgba(0,0,0,.75) 82%,transparent 100%);
+  mask-image:radial-gradient(circle closest-side,#000 70%,rgba(0,0,0,.75) 82%,transparent 100%)}
+.mascot::after{content:"";position:absolute;inset:-14%;border-radius:50%;z-index:1;pointer-events:none;
+  background:radial-gradient(circle closest-side,rgba(20,16,14,.42) 45%,rgba(20,16,14,.14) 72%,transparent 100%)}
+.mascot::before{content:"";position:absolute;inset:-34%;border-radius:50%;z-index:0;pointer-events:none;opacity:0;
+  background:radial-gradient(circle closest-side,rgba(250,220,103,.95) 38%,rgba(250,220,103,.45) 58%,rgba(29,59,239,.16) 76%,transparent 100%)}
+.mascot.happy::before{opacity:1;animation:halo-in .8s ease-out,halo 2.8s .8s ease-in-out infinite}
+.mascot.happy::after{background:radial-gradient(circle closest-side,rgba(20,16,14,.5) 48%,rgba(20,16,14,.12) 68%,transparent 86%)}
+@keyframes halo-in{from{opacity:0;transform:scale(.6)}60%{opacity:1;transform:scale(1.12)}to{transform:scale(1)}}
+@keyframes halo{0%,100%{transform:scale(.94);opacity:.85}50%{transform:scale(1.06);opacity:1}}
+@media (prefers-reduced-motion: reduce){.mascot.happy::before{animation:none}}
 .mascot-panel{padding:18px}
 .mascot-row{display:flex;gap:12px;align-items:flex-start}
 .mascot-bubble{position:relative;flex:1;min-width:0;padding:11px 13px;border-radius:14px;border-top-left-radius:4px;background:var(--lav);color:var(--navy);font-size:13px;font-weight:600;line-height:1.55;word-break:keep-all}
@@ -1191,3 +1203,6 @@ span.nv-pno{color:var(--sub)}
 .note.draggable:active{cursor:grabbing}
 body.note-dragging .proj-item.drop-ok,body.note-dragging .imp-chip.drop-ok{outline:1.5px dashed var(--lav-line,#9DB5E8);outline-offset:-2px}
 .proj-item.drop-on,.imp-chip.drop-on{outline:2px solid var(--primary)!important;outline-offset:-2px;background:var(--lav,#EEF3FC)}
+
+/* 긴 화면 ↔ 짧은 화면을 오갈 때 스크롤바가 생겼다 없어지며 레이아웃이 옆으로 튀지 않게 (D067) */
+html{scrollbar-gutter:stable}

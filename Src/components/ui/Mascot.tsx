@@ -11,8 +11,11 @@ const SPRITE = "#1D3BEF";
 
 export function Mascot({ size = 60, mood }: { size?: number; mood?: "happy" }) {
   return (
+    // 바깥 span: 후광(::before 빛, ::after 어두운 번짐). 안쪽 core: 구슬 그림 — 가장자리를 마스크로 번지게 해 '잘린 검은 원'이 안 보이게 (D068)
     <span className={"mascot" + (mood ? " " + mood : "")} style={{ width: size, height: size }} aria-hidden="true">
-      <Sprite background={BG} spriteColor={SPRITE} scale={118} follow="page" frost={5} float={10} blink={8} advanced={{ grain: 0 }} maxDpr={2} style={{ position: "absolute", inset: 0 }} />
+      <span className="mascot-core">
+        <Sprite background={BG} spriteColor={SPRITE} scale={118} follow="page" frost={5} float={10} blink={8} advanced={{ grain: 0 }} maxDpr={2} style={{ position: "absolute", inset: 0 }} />
+      </span>
     </span>
   );
 }
