@@ -9,6 +9,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
+import { Fold } from "@/components/ui/Fold";
+import { Mascot } from "@/components/ui/Mascot";
+import { useGraphTabs } from "./GraphTabs";
 import { STATUS_LABEL, ym } from "@/components/projects/format";
 import type { TagInfo } from "@/components/projects/types";
 import { ObsidianGraph, type OGHandle, type OGLink, type OGNode } from "./ObsidianGraph";
@@ -38,7 +41,7 @@ interface Props {
   tagInfo: TagInfo;
 }
 
-type Selection = { type: "node"; id: string } | { type: "edge"; key: string } | null;
+type Selection = { type: "node"; id: string } | { type: "edge"; key: string } | { type: "group"; key: string; ids: string[] } | null;
 
 const edgeKey = (r: { a: string; b: string }) => r.a + "|" + r.b;
 const short = (s: string, n = 11) => (s.length > n ? s.slice(0, n) + "…" : s);
@@ -76,6 +79,34 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
   }, [strong]);
   const isolated = projects.filter((p) => !strongDegree.get(p.id));
 
+  // ───── 경험의 줄기 (D093): 기준 이상 연결로 이어진 무리. 이름 = 무리 안 연결에서 많이 겹친 키워드 2개
+  const groups = useMemo(() => {
+    const parent = new Map<string, string>();
+    const find = (x: string): string => { const p = parent.get(x) ?? x; if (p === x) return x; const r = find(p); parent.set(x, r); return r; };
+    for (const r of strong) parent.set(find(r.a), find(r.b));
+    const byRoot = new Map<string, string[]>();
+    for (const p of projects) { if (!strongDegree.get(p.id)) continue; const k = find(p.id); byRoot.set(k, [...(byRoot.get(k) ?? []), p.id]); }
+    return [...byRoot.values()].filter((m) => m.length >= 2).map((members) => {
+      const inside = strong.filter((r) => members.includes(r.a) && members.includes(r.b));
+      const w = new Map<string, number>();
+      // shared 는 무게가 큰 태그부터 — 앞쪽일수록, 유사도가 높을수록 크게
+      for (const r of inside) r.shared.forEach((c, i) => { if (tagInfo[c]?.label) w.set(c, (w.get(c) ?? 0) + r.score / (i + 1)); });
+      const tags = [...w].sort((x, y) => y[1] - x[1]).slice(0, 6).map(([code]) => ({ code, label: tagInfo[code]!.label }));
+      const deg = (id: string) => inside.filter((r) => r.a === id || r.b === id).length;
+      const sorted = [...members].sort((x, y) => deg(y) - deg(x));
+      const hub = sorted[0];
+      const name = tags.length ? tags.slice(0, 2).map((t) => t.label).join(" · ") : `${byId.get(hub)?.title ?? ""} 줄기`;
+      return { key: [...members].sort().join(","), name, members: sorted, hub, tags, strength: inside.reduce((a, r) => a + r.score, 0) / (inside.length || 1) };
+    }).sort((x, y) => y.members.length - x.members.length || y.strength - x.strength);
+  }, [projects, strong, strongDegree, tagInfo, byId]);
+  const tabs = useGraphTabs();
+  // 첫 말: 막막한 학생에게 숫자 대신 '자라고 있다'는 이야기로
+  const headline = !projects.length ? "" : groups.length === 0
+    ? "아직 줄기가 보이지 않아도 괜찮아. 기록이 쌓이면 경험끼리 저절로 이어질 거야."
+    : groups.length === 1
+      ? "네 경험이 한 줄기로 모이며 자라고 있어. 아래 카드를 눌러서 살펴봐."
+      : `네 경험은 ${groups.length}갈래로 자라고 있어. 어느 쪽이든 키워 갈 수 있어.`;
+
   // ───── 배치: 기준을 넘는 연결로만 계산해서, '약한 연결 보기'를 켜도 점이 움직이지 않는다
   // 캔버스에 넘길 점·선. 바뀔 때만 새로 만든다 (점 위치는 캔버스가 기억)
   const ogNodes = useMemo<OGNode[]>(() => projects.map((p) => ({ id: p.id, label: p.title, weight: p.record_count, done: p.status === "done" })), [projects]);
@@ -101,6 +132,7 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
 
   const selNode = sel?.type === "node" ? byId.get(sel.id) : undefined;
   const selEdge = sel?.type === "edge" ? edgeByKey.get(sel.key) : undefined;
+  const selGroup = sel?.type === "group" ? groups.find((g) => g.key === sel.key) : undefined;
   // 선택한 프로젝트와 이어진 것만 진하게
   const selectNode = (id: string) => setSel({ type: "node", id });
   const selectEdge = (r: GraphRelation) => setSel({ type: "edge", key: edgeKey(r) });
@@ -232,13 +264,86 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
                 <Link className="btn" href={`/projects/${selEdge.b}`}>{short(title(selEdge.b), 9)} 열기</Link>
               </div>
             </>
+          ) : selGroup ? (
+            <>
+              <div className="panel-label">내 경험의 줄기</div>
+              <h2 className="gs-title"><i className="gs-dot" aria-hidden="true" />{selGroup.name}</h2>
+              <p className="gs-soft">
+                {selGroup.members.length}개의 경험이 이 줄기로 이어져 있어. 이 중에서 유난히 즐거웠던 순간을 떠올려 보면, 다음에 해 보고 싶은 일이 보일지도 몰라.
+              </p>
+              <div className="section-title">이 줄기에 있는 경험</div>
+              <div className="next-list">
+                {selGroup.members.map((id) => (
+                  <button key={id} type="button" className="next-btn" onClick={() => selectNode(id)}>
+                    <i style={{ background: id === selGroup.hub ? "var(--primary)" : "#A9C3EC" }} />
+                    {title(id)}
+                    {id === selGroup.hub && <small>중심</small>}
+                  </button>
+                ))}
+              </div>
+              {selGroup.tags.length > 0 && (
+                <>
+                  <div className="section-title">함께 나온 키워드</div>
+                  <div>{selGroup.tags.map((t) => <span key={t.code} className={"tag-chip " + (tagInfo[t.code]?.group ?? "")}>{t.label}</span>)}</div>
+                </>
+              )}
+              <div className="section-title">이렇게 이어 가 볼 수도 있어</div>
+              <div className="gs-steps">
+                <Link className="gs-step" href={`/projects/${selGroup.hub}`}><b>{short(title(selGroup.hub), 14)}</b> 이어서 기록하기<Icon name="chevR" /></Link>
+                {tabs && <button type="button" className="gs-step" onClick={() => tabs.go("explore")}>이 키워드로 <b>진로 탐색</b> 둘러보기<Icon name="chevR" /></button>}
+              </div>
+              <div className="panel-btns">
+                <button type="button" className="btn" onClick={() => setSel(null)}>전체 줄기 보기</button>
+              </div>
+            </>
           ) : (
             <>
-              <div className="panel-label">연결 요약</div>
-              <h2>내 프로젝트 연결</h2>
-              <p className="desc">
-                기록에서 찾은 태그가 겹치는 정도로 유사도를 계산해요. 유사도가 <b>{fmt(threshold)}</b> 이상인 프로젝트를 선으로 이었고, 선이 굵을수록 더 비슷해요.
-              </p>
+              {/* 숫자 요약 대신, 학생이 '나는 어떤 걸 반복해 왔지?'를 한눈에 (D093) */}
+              <div className="gs-hero">
+                <Mascot size={44} />
+                <p>{headline}</p>
+              </div>
+
+              {groups.length > 0 && (
+                <>
+                  <div className="section-title">내 경험의 줄기</div>
+                  <div className="gs-cards">
+                    {groups.map((g) => (
+                      <button key={g.key} type="button" className="gs-card" onClick={() => setSel({ type: "group", key: g.key, ids: g.members })}>
+                        <span className="gs-card-top">
+                          <i className="gs-dot" aria-hidden="true" />
+                          <b>{g.name}</b>
+                          <small>{g.members.length}개</small>
+                        </span>
+                        <span className="gs-card-members">{g.members.slice(0, 3).map(title).join(" · ")}{g.members.length > 3 ? ` 외 ${g.members.length - 3}` : ""}</span>
+                        <span className="gs-card-bar" aria-hidden="true"><i style={{ width: `${Math.round(Math.min(1, g.strength / (maxScore || 1)) * 100)}%` }} /></span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {isolated.length > 0 && (
+                <>
+                  <div className="section-title">아직 혼자인 경험</div>
+                  <p className="gs-soft">억지로 잇지 않아도 괜찮아. 기록이 쌓이면 저절로 이어지기도 하고, 혼자여서 특별한 경험일 수도 있어.</p>
+                  <div className={styles.chips}>
+                    {isolated.map((p) => (
+                      <button key={p.id} type="button" className="pchip" onClick={() => selectNode(p.id)}>{p.title}</button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              <div className="section-title">다음엔 뭘 해 볼까?</div>
+              <div className="gs-steps">
+                {groups[0] && <Link className="gs-step" href={`/projects/${groups[0].hub}`}>가장 큰 줄기 <b>{short(title(groups[0].hub), 12)}</b> 더 키우기<Icon name="chevR" /></Link>}
+                {isolated[0] && <Link className="gs-step" href={`/projects/${isolated[0].id}`}>혼자인 <b>{short(isolated[0].title, 10)}</b>에 기록 더하기<Icon name="chevR" /></Link>}
+                {tabs && <button type="button" className="gs-step" onClick={() => tabs.go("explore")}>전혀 다른 길도 <b>진로 탐색</b>에서 구경하기<Icon name="chevR" /></button>}
+              </div>
+
+              <Fold id="glinks-more" title="연결 자세히" defaultOpen={false} className="gs-more">
+                <p className="desc">기록에서 찾은 태그가 겹치는 정도로 유사도를 계산해요. <b>{fmt(threshold)}</b> 이상이면 선으로 이어요.</p>
               <div className={styles.stats}>
                 <div><b>{projects.length}</b><span>프로젝트</span></div>
                 <div><b>{strong.length}</b><span>연결</span></div>
@@ -270,7 +375,7 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
                 </>
               )}
 
-              <p className="panel-hint">점이나 선을 누르면 자세한 내용을 볼 수 있어요. 키보드는 Tab으로 점을 고르고 Enter, 해제는 Esc.</p>
+              </Fold>
             </>
           )}
         </aside>

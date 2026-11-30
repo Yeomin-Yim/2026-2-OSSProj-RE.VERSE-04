@@ -454,7 +454,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
                     const a = STARS.nodes[+l.s.slice(2)], b = STARS.nodes[+l.t.slice(2)];
                     return <line key={i} x1={q(a.x)} y1={q(a.y)} x2={q(b.x)} y2={q(b.y)} stroke="rgba(128,165,222,.18)" strokeWidth={0.5} />;
                   })}
-                  {STARS.nodes.map((s) => <circle key={s.id} cx={q(s.x)} cy={q(s.y)} r={q(s.r)} fill={(s.tone ?? 0) > 0.8 ? "rgba(128,165,222,.38)" : "rgba(128,165,222,.2)"} />)}
+                  {STARS.nodes.map((s) => <circle key={s.id} cx={q(s.x)} cy={q(s.y)} r={s.r} fill={(s.tone ?? 0) > 0.8 ? "rgba(128,165,222,.38)" : "rgba(128,165,222,.2)"} />)}
                 </g>
                 {layout.links.map(renderLink)}
                 {nodes.map(renderNode)}

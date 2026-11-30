@@ -1432,3 +1432,30 @@ html{scrollbar-gutter:stable}
 .lm .og-shell .zoom button+button{border-top-color:rgba(255,255,255,.07)}
 .lm .og-shell .zoom button:hover{background:rgba(255,255,255,.07);color:#fff}
 @media (max-width: 720px){.og-legend{display:none}}
+
+/* ───────── 프로젝트 연결 오른쪽: 내 경험의 줄기 (D093) ─────────
+   숫자 대신 '자라고 있다'는 한 마디 → 줄기 카드 → 고를 수 있는 다음 걸음. 숫자·목록은 '연결 자세히' 안에. */
+.gs-hero{display:flex;align-items:flex-start;gap:10px;margin:2px 0 4px}
+.gs-hero p{position:relative;flex:1;margin:2px 0 0;padding:10px 12px;border-radius:4px 14px 14px 14px;background:var(--lav);color:var(--navy);font-size:13px;font-weight:600;line-height:1.55;word-break:keep-all}
+.gs-soft{margin:4px 0 0;color:var(--sub);font-size:12px;line-height:1.65;word-break:keep-all}
+.gs-title{display:flex;align-items:center;gap:8px}
+.gs-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--primary);box-shadow:0 0 0 4px rgba(44,108,203,.14)}
+.gs-cards{display:flex;flex-direction:column;gap:8px}
+.gs-card{display:flex;flex-direction:column;gap:6px;width:100%;padding:12px 14px 11px;border:1px solid var(--line);border-radius:14px;background:#fff;text-align:left;font:inherit;cursor:pointer;transition:border-color .15s,box-shadow .2s,transform .15s}
+.gs-card:hover{border-color:var(--lav-line);box-shadow:0 6px 18px rgba(27,42,74,.07);transform:translateY(-1px)}
+.gs-card:active{transform:none}
+.gs-card:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.gs-card-top{display:flex;align-items:center;gap:8px;min-width:0}
+.gs-card-top b{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;color:var(--navy);letter-spacing:-.02em}
+.gs-card-top small{flex:none;font-size:11px;font-weight:700;color:var(--primary);font-variant-numeric:tabular-nums}
+.gs-card-members{padding-left:17px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11.5px;color:var(--sub)}
+.gs-card-bar{position:relative;height:3px;margin:2px 0 0 17px;border-radius:99px;background:#EEF2F9;overflow:hidden}
+.gs-card-bar i{position:absolute;inset:0 auto 0 0;border-radius:inherit;background:linear-gradient(90deg,#80A5DE,var(--primary))}
+.gs-steps{display:flex;flex-direction:column;gap:2px}
+.gs-step{position:relative;display:block;width:calc(100% + 20px);min-height:38px;padding:9px 30px 9px 10px;line-height:1.45;word-break:keep-all;margin:0 -10px;border:0;border-radius:10px;background:none;color:var(--text);font:inherit;font-size:12.5px;text-align:left;text-decoration:none;cursor:pointer;transition:background .15s}
+.gs-step b{color:var(--primary);font-weight:700}
+.gs-step svg{position:absolute;right:10px;top:50%;margin-top:-7px;width:14px;height:14px;color:var(--hint);transition:transform .15s,color .15s}
+.gs-step:hover{background:#F3F6FC}
+.gs-step:hover svg{transform:translateX(2px);color:var(--primary)}
+.gs-more{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+.gs-more .desc{margin-bottom:10px!important}

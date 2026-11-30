@@ -10,7 +10,7 @@ import { useEffect, useImperativeHandle, useRef } from "react";
 
 export interface OGNode { id: string; label: string; weight: number; done: boolean }
 export interface OGLink { key: string; a: string; b: string; score: number; weak: boolean }
-export type OGSelection = { type: "node"; id: string } | { type: "edge"; key: string } | null;
+export type OGSelection = { type: "node"; id: string } | { type: "edge"; key: string } | { type: "group"; key: string; ids: string[] } | null;
 export interface OGHandle { zoomBy: (f: number) => void; fit: () => void }
 
 interface Props {
@@ -160,6 +160,8 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
       const f = new Set([center]);
       for (const l of s.links) { if (l.a === center) f.add(l.b); if (l.b === center) f.add(l.a); }
       s.focus = f; s.focusCenter = center;
+    } else if (sel?.type === "group" && !s.hoverEdge) {
+      s.focus = new Set(sel.ids); s.focusCenter = null; // 줄기 전체를 밝힌다 (D093)
     } else if (s.hoverEdge || sel?.type === "edge") {
       const key = s.hoverEdge ?? (sel as { key: string }).key;
       const l = s.links.find((x) => x.key === key);
@@ -201,7 +203,7 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
 
     // 점
     for (const p of s.list) {
-      const center = p.id === s.focusCenter || (sel?.type === "node" && sel.id === p.id);
+      const center = p.id === s.focusCenter || (sel?.type === "node" && sel.id === p.id) || (sel?.type === "group" && !s.focusCenter && sel.ids.includes(p.id));
       const near = F?.has(p.id);
       const dim = F && !near ? 1 - 0.78 * fade : 1;
       g.globalAlpha = dim;
