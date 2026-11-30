@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { generateOverview, saveOverview } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
 import { useAction } from "@/components/ui/Toast";
-import { TodoList } from "@/components/student/StudentData";
 import type { AiOverview, Overview, RecordView } from "./types";
 import { isStudentFieldSid } from "@/lib/core/projects/studentFacts";
 
@@ -133,7 +132,6 @@ export function OverviewTab({ projectId, overview, ai, records }: {
         );
       })}
 
-      <TodoList todoKey={"project:" + projectId} title="이 프로젝트에서 해야 할 일" />
     </>
   );
 }

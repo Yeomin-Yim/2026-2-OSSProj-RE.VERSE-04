@@ -1270,3 +1270,12 @@ html{scrollbar-gutter:stable}
 @keyframes ovpop{from{opacity:0;transform:translateX(8px) scale(.92)}}
 @media (max-width:768px){.ov-head{position:static}}
 @media (prefers-reduced-motion: reduce){.ov-save{animation:none}}
+
+/* 마스코트 칸 안의 할 일 (D075): 상자 없이 칸의 한 구역으로 */
+.ptodo{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.ptodo .todo{margin:0;padding:0;border:0;background:none}
+.ptodo .todo-head b{font-size:12.5px;color:var(--navy)}
+.ptodo .todo-prog{font-variant-numeric:tabular-nums;color:var(--hint)}
+.ptodo .todo-list label{font-size:12px}
+.ptodo .todo-add input{height:26px;font-size:11.5px}
+.ptodo .todo-add .btn{height:26px}

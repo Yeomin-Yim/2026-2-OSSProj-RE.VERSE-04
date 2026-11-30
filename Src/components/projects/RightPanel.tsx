@@ -12,6 +12,7 @@ import { Mascot } from "@/components/ui/Mascot";
 import { Typewriter } from "@/components/ui/Typewriter";
 import type { TagEdit } from "@/lib/core/projects/tagEdits";
 import { ProjectTagsEditor, type TagNote } from "./ProjectTagsEditor";
+import { TodoList } from "@/components/student/StudentData";
 import { useAction, useToast } from "@/components/ui/Toast";
 import { CHECK_LABEL, CHECK_ORDER, type CheckKey } from "@/lib/core/index.ts";
 import { ymd } from "./format";
@@ -278,6 +279,11 @@ export function RightPanel(props: Props) {
       {project.start_date && (
         <p className="ready-period">기간 {ymd(project.start_date)} ~ {project.end_date ? ymd(project.end_date) : "진행 중"}</p>
       )}
+
+      {/* 이 프로젝트에서 해야 할 일 — 개요 탭에서 옮겨 옴. 어느 탭에서든 보인다 (D075) */}
+      <div className="ptodo">
+        <TodoList todoKey={"project:" + project.id} title="할 일" />
+      </div>
 
       {/* 이 프로젝트 기록에서 잡힌 태그. 빼고 넣을 수 있고, 고치면 마스코트가 말한다 (D070 · D072) */}
       {props.projectTags && props.tagInfo && (
