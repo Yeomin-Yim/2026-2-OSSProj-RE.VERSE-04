@@ -12,7 +12,7 @@ interface Props {
   projects: { id: string; title: string; topic: string | null }[];
 }
 
-const GROUP_ICON: Record<SearchGroup, IconName> = { "프로젝트": "home", "자료": "file", "자료 내용": "file", "연결 노트": "pen" };
+const GROUP_ICON: Record<SearchGroup, IconName> = { "프로젝트": "home", "자료": "file", "자료 내용": "file", "진로탐색 노트": "pen" };
 /** 색인을 이만큼 지나면 다음에 검색창을 누를 때 다시 받는다 (새로 올린 자료 반영) */
 const INDEX_TTL_MS = 60_000;
 
@@ -21,7 +21,7 @@ function Marked({ text, q }: { text: string; q: string }) {
 }
 
 /**
- * 위쪽 바: 전역 검색(프로젝트 · 자료 제목 · 자료 내용 · 연결 노트, D034) + 사용자 메뉴.
+ * 위쪽 바: 전역 검색(프로젝트 · 자료 제목 · 자료 내용 · 진로탐색 노트, D034) + 사용자 메뉴.
  * 색인이 오기 전에는 레이아웃이 넘겨준 프로젝트 목록만으로 찾는다.
  */
 export function Topbar({ userName, projects }: Props) {

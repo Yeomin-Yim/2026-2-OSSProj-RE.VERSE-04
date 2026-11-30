@@ -4,7 +4,7 @@
 //   왼쪽: 프로젝트 목록 · 가운데: 선택한 프로젝트의 탭 · 오른쪽: 마스코트 제안 + 포트폴리오에 필요한 것
 //   가운데는 D040 이전 탭 화면으로 되돌림 (D056, 사람 지시). 오른쪽 마스코트는 유지
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { moveRecord } from "@/app/(app)/projects/actions";
 import { useToast } from "@/components/ui/Toast";
 import { noteDate } from "@/components/explore/NoteDock";
@@ -16,7 +16,7 @@ import { NoteList } from "./NoteList";
 import { OverviewTab } from "./OverviewTab";
 import { ProjectModal } from "./ProjectModal";
 import { RightPanel } from "./RightPanel";
-import { MOVE_FAILED, NOTE_MIME, type DraggedNote } from "./dragNote";
+import { dragState, MOVE_FAILED, NOTE_MIME, type DraggedNote } from "./dragNote";
 import { STATUS_LABEL, ym } from "./format";
 import { orderProjects } from "@/lib/core/projects/order";
 import type { AiOverview, Checks, Guide, Overview, ProjectRow, RecordView, TabKey, TagInfo } from "./types";
@@ -81,6 +81,7 @@ export function ProjectsView(props: Props) {
       const raw = e.dataTransfer.getData(NOTE_MIME);
       if (!raw || p.id === props.project.id) return;
       const note = JSON.parse(raw) as DraggedNote;
+      dragState.dropped = true; // 진짜 프로젝트에 놓였다 (끝날 때 이 값으로 줄을 숨긴다)
       startMove(async () => {
         const fail = () => window.dispatchEvent(new CustomEvent(MOVE_FAILED, { detail: note.id }));
         try {
@@ -95,8 +96,24 @@ export function ProjectsView(props: Props) {
     },
   });
   const dropClass = (p: ProjectRow) => (p.id === props.project.id ? "" : " drop-ok") + (dropId === p.id ? " drop-on" : "");
+  // 오른쪽 클릭 → 수정 · 삭제 (D095)
+  const [ctx, setCtx] = useState<{ p: ProjectRow; x: number; y: number } | null>(null);
+  const [ctxModal, setCtxModal] = useState<{ p: ProjectRow; del: boolean } | null>(null);
+  const onCtx = (p: ProjectRow) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    setCtx({ p, x: Math.min(e.clientX, window.innerWidth - 160), y: Math.min(e.clientY, window.innerHeight - 100) });
+  };
+  useEffect(() => {
+    if (!ctx) return;
+    const close = () => setCtx(null);
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("scroll", close, true); window.removeEventListener("keydown", key); };
+  }, [ctx]);
   const item = (p: ProjectRow) => (
-    <Link key={p.id} href={`/projects/${p.id}`} onClick={go(p)} {...drop(p)} className={"proj-item" + (p.id === selId ? " sel" : "") + dropClass(p)}>
+    <Link key={p.id} href={`/projects/${p.id}`} onClick={go(p)} onContextMenu={onCtx(p)} {...drop(p)} className={"proj-item" + (p.id === selId ? " sel" : "") + dropClass(p)}>
       <ProjItemBody p={p} />
     </Link>
   );
@@ -106,7 +123,7 @@ export function ProjectsView(props: Props) {
   const gnotesOf = (pid: string) => props.graphNotes.filter((n) => n.project_ids.includes(pid));
   const myNotes = [...gnotesOf(project.id)].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
   // 이 프로젝트의 흐름(자료→개요→결과) 뒤에 다른 프로젝트와의 관계(연결 노트) (D062)
-  const TABS: [TabKey, string][] = [["files", "자료"], ["overview", "개요"], ["result", "결과"], ["gnotes", "연결 노트" + (myNotes.length ? " " + myNotes.length : "")]];
+  const TABS: [TabKey, string][] = [["files", "자료"], ["overview", "개요"], ["result", "결과"], ["gnotes", "진로탐색 노트" + (myNotes.length ? " " + myNotes.length : "")]];
   const [modal, setModal] = useState<"new" | "edit" | "note" | null>(null);
   const [addKind, setAddKind] = useState<AddKind>("file");
   const openAdd = (kind: AddKind) => { setAddKind(kind); setModal("note"); };
@@ -139,7 +156,7 @@ export function ProjectsView(props: Props) {
               </button>
               {showOther ? groups.other.map(item) : (
                 <div className="proj-group-chips">
-                  {groups.other.map((p) => <Link key={p.id} href={`/projects/${p.id}`} onClick={go(p)} {...drop(p)} className={"imp-chip subj" + dropClass(p)}>{p.title}</Link>)}
+                  {groups.other.map((p) => <Link key={p.id} href={`/projects/${p.id}`} onClick={go(p)} onContextMenu={onCtx(p)} {...drop(p)} className={"imp-chip subj" + dropClass(p)}>{p.title}</Link>)}
                 </div>
               )}
             </>
@@ -172,7 +189,8 @@ export function ProjectsView(props: Props) {
                 <h3>기록 자료</h3>
                 <div className="sec-actions">
                   <button className="btn ghost" onClick={() => openAdd("file")}><Icon name="upload" />파일 올리기</button>
-                  <button className="btn ghost" onClick={() => openAdd("link")}>링크 · 메모</button>
+                  <button className="btn ghost" onClick={() => openAdd("memo")}><Icon name="pen" />노트 추가</button>
+                  <button className="btn ghost" onClick={() => openAdd("link")}><Icon name="link" />링크 추가</button>
                 </div>
               </div>
               {noteList(records, "아직 자료가 없어요.", props.openRecord)}
@@ -181,7 +199,7 @@ export function ProjectsView(props: Props) {
           {tab === "gnotes" && (
             <>
               <div className="sec-head">
-                <h3>연결 노트</h3>
+                <h3>진로탐색 노트</h3>
                 <Link className="btn ghost" href={`/graph?project=${project.id}`}>그래프에서 보기</Link>
               </div>
               {myNotes.length ? myNotes.map((n) => (
@@ -194,7 +212,7 @@ export function ProjectsView(props: Props) {
                   <Link className="btn sm" href={`/graph?note=${n.id}`}>열기</Link>
                 </div>
               )) : (
-                <div className="empty-note">아직 연결된 노트가 없어요.<br />연결 그래프에서 <b>+ 노트 추가</b>를 눌러보세요.</div>
+                <div className="empty-note">아직 진로탐색 노트가 없어요.<br />연결 그래프 › 진로 탐색에서 <b>+ 노트 추가</b>로 계획이나 알아볼 것을 자유롭게 적어 봐요.</div>
               )}
             </>
           )}
@@ -246,6 +264,14 @@ export function ProjectsView(props: Props) {
       </div>
 
       {modal === "new" && <ProjectModal onClose={() => setModal(null)} />}
+      {ctx && (
+        <div className="ctx-menu" role="menu" style={{ left: ctx.x, top: ctx.y }} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="ctx-title">{ctx.p.title}</div>
+          <button type="button" role="menuitem" onClick={() => { setCtxModal({ p: ctx.p, del: false }); setCtx(null); }}><Icon name="pen" />수정</button>
+          <button type="button" role="menuitem" className="danger" onClick={() => { setCtxModal({ p: ctx.p, del: true }); setCtx(null); }}><Icon name="trash" />삭제</button>
+        </div>
+      )}
+      {ctxModal && <ProjectModal key={ctxModal.p.id + ctxModal.del} project={ctxModal.p} others={projects.filter((x) => x.id !== ctxModal.p.id)} startDelete={ctxModal.del} onClose={() => setCtxModal(null)} />}
       {modal === "edit" && <ProjectModal project={project} others={projects.filter((p) => p.id !== project.id)} onClose={() => setModal(null)} />}
       {modal === "note" && <AddNoteModal projectId={project.id} initialKind={addKind} onClose={() => setModal(null)} />}
     </>

@@ -3,7 +3,7 @@
 import { MonthField } from "@/components/ui/MonthField";
 import { Segmented } from "@/components/ui/Segmented";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createProject, deleteProject, mergeProject, updateProject } from "@/app/(app)/projects/actions";
 import { Modal } from "@/components/ui/Modal";
 import { useAction, useToast } from "@/components/ui/Toast";
@@ -12,11 +12,13 @@ import { orderProjects } from "@/lib/core/projects/order";
 import type { ProjectRow } from "./types";
 
 /** 새 프로젝트 / 프로젝트 수정 · 합치기(D043) · 삭제 */
-export function ProjectModal({ project, others = [], onClose }: { project?: ProjectRow; others?: ProjectRow[]; onClose: () => void }) {
+/** startDelete: 목록 오른쪽 클릭 메뉴의 '삭제'로 열면 바로 삭제 확인부터 (D095) */
+export function ProjectModal({ project, others = [], onClose, startDelete = false }: { project?: ProjectRow; others?: ProjectRow[]; onClose: () => void; startDelete?: boolean }) {
   const router = useRouter();
+  const pathname = usePathname();
   const toast = useToast();
   const { pending, run } = useAction();
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(startDelete);
   const [merging, setMerging] = useState(false);
   const [into, setInto] = useState<string>("");
   const [form, setForm] = useState({
@@ -82,7 +84,7 @@ export function ProjectModal({ project, others = [], onClose }: { project?: Proj
           <button
             className="btn danger"
             disabled={pending}
-            onClick={() => run(() => deleteProject(project.id), () => { onClose(); router.push("/projects"); })}
+            onClick={() => run(() => deleteProject(project.id), () => { onClose(); if (pathname.startsWith("/projects/" + project.id)) router.push("/projects"); else router.refresh(); })}
           >
             삭제
           </button>

@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deleteRecord, setResult } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useAction } from "@/components/ui/Toast";
 import { MoveNoteModal } from "./MoveNoteModal";
 import { NoteModal } from "./NoteModal";
-import { DRAGGING_CLASS, MOVE_FAILED, NOTE_MIME, type DraggedNote } from "./dragNote";
+import { acceptDragEverywhere, dragGhost, dragState, DRAGGING_CLASS, MOVE_FAILED, NOTE_MIME, type DraggedNote } from "./dragNote";
 import { kindIcon, kindLabel, ymd } from "./format";
 import type { ProjectRow, RecordView, TagInfo } from "./types";
 
@@ -27,6 +27,8 @@ interface Props {
 export function NoteList({ records, empty, userName, projects, openId }: Props) {
   const { pending, run } = useAction();
   const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null);
+  const stopAccept = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopAccept.current?.(), []);
   const [viewId, setViewId] = useState<string | null>(openId ?? null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [moveId, setMoveId] = useState<string | null>(null);
@@ -82,12 +84,21 @@ export function NoteList({ records, empty, userName, projects, openId }: Props) 
             const note: DraggedNote = { id: r.id, title: r.title, projectId: r.project_id };
             e.dataTransfer.setData(NOTE_MIME, JSON.stringify(note));
             e.dataTransfer.effectAllowed = "move";
+            // 커서 옆 카드 · 어디서든 '옮기기' 커서 (금지 표시가 '안 된다'로 오해되지 않게, D095)
+            const ghost = dragGhost(r.title);
+            e.dataTransfer.setDragImage(ghost, 16, 18);
+            setTimeout(() => ghost.remove(), 0);
+            dragState.dropped = false;
+            stopAccept.current?.();
+            stopAccept.current = acceptDragEverywhere();
             document.body.classList.add(DRAGGING_CLASS);
             setMenu(null);
           }}
           onDragEnd={(e) => {
             document.body.classList.remove(DRAGGING_CLASS);
-            if (e.dataTransfer.dropEffect === "move") setGone((g) => new Set(g).add(r.id));
+            stopAccept.current?.(); stopAccept.current = null;
+            if (dragState.dropped) setGone((g) => new Set(g).add(r.id));
+            dragState.dropped = false;
           }}
         >
           <div className="ico"><Icon name={kindIcon(r.kind)} /></div>

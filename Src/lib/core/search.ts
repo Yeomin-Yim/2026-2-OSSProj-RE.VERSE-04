@@ -10,7 +10,7 @@ export interface SearchIndex {
   notes: { id: string; title: string; body: string }[];
 }
 
-export type SearchGroup = "프로젝트" | "자료" | "자료 내용" | "연결 노트";
+export type SearchGroup = "프로젝트" | "자료" | "자료 내용" | "진로탐색 노트";
 
 export interface SearchHit {
   group: SearchGroup;
@@ -23,7 +23,7 @@ export interface SearchHit {
 }
 
 export const SEARCH_LIMIT = 12;
-const GROUP_ORDER: SearchGroup[] = ["프로젝트", "자료", "자료 내용", "연결 노트"];
+const GROUP_ORDER: SearchGroup[] = ["프로젝트", "자료", "자료 내용", "진로탐색 노트"];
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ");
 
@@ -80,7 +80,7 @@ export function searchAll(index: SearchIndex, query: string, limit = SEARCH_LIMI
   }
   for (const n of index.notes) {
     if (has(n.title) || has(n.body)) {
-      hits.push({ group: "연결 노트", label: n.title || "제목 없음", sub: has(n.title) ? undefined : excerpt(n.body, query), href: `/graph?note=${n.id}`, key: "n" + n.id });
+      hits.push({ group: "진로탐색 노트", label: n.title || "제목 없음", sub: has(n.title) ? undefined : excerpt(n.body, query), href: `/graph?note=${n.id}`, key: "n" + n.id });
     }
   }
 

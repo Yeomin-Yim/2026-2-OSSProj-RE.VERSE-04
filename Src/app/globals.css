@@ -1477,3 +1477,20 @@ html{scrollbar-gutter:stable}
 .lm .zoom button:disabled{opacity:.35;cursor:default}
 .lm .zoom button:disabled:hover{background:transparent}
 @media (prefers-reduced-motion: reduce){.g-hint{transition:none}}
+
+/* ───────── 자료 끌기 표시 · 프로젝트 오른쪽 클릭 메뉴 (D095) ───────── */
+.drag-ghost{position:fixed;top:-200px;left:-200px;display:flex;flex-direction:column;gap:2px;max-width:240px;padding:9px 13px;border-radius:12px;background:#fff;border:1.5px solid var(--primary);box-shadow:0 8px 24px rgba(27,42,74,.18);font-family:inherit}
+.drag-ghost b{font-size:13px;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drag-ghost span{font-size:11px;font-weight:600;color:var(--primary)}
+body.note-dragging .note.draggable{opacity:.55}
+body.note-dragging .proj-list-head::after{content:"여기 프로젝트에 놓으면 옮겨져요";margin-left:auto;padding:3px 9px;border-radius:99px;background:var(--lav);color:var(--primary);font-size:11px;font-weight:700;animation:fadein .2s ease}
+body.note-dragging .proj-item.drop-ok,body.note-dragging .imp-chip.drop-ok{transition:background .15s,transform .15s}
+.proj-item.drop-on,.imp-chip.drop-on{transform:translateX(3px)}
+.ctx-menu{position:fixed;z-index:60;min-width:150px;padding:6px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 10px 30px rgba(27,42,74,.16);animation:popin .14s ease}
+.ctx-title{padding:6px 10px 7px;margin-bottom:4px;border-bottom:1px solid var(--line);font-size:11.5px;font-weight:700;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.ctx-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:none;font:inherit;font-size:13px;color:var(--text);text-align:left;cursor:pointer}
+.ctx-menu button svg{width:15px;height:15px}
+.ctx-menu button:hover{background:#F3F6FC}
+.ctx-menu button.danger{color:var(--danger)}
+.ctx-menu button.danger:hover{background:#FDECEC}
+body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}

@@ -9,7 +9,6 @@ import { deleteNote, linkNote, updateNote } from "@/app/(app)/graph/actions";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { ScrapButton } from "@/components/student/StudentData";
 import type { GraphNote } from "@/lib/server/student/notes";
 import type { ScrapLoc } from "@/lib/server/student/scraps";
 
@@ -89,10 +88,9 @@ export function NoteDock({ note, projects, loc, onChange, onDeleted, onClose }: 
   return (
     <section className="note-dock" aria-label="노트">
       <div className="nd-head">
-        <span className="nd-kind"><i />내 노트</span>
+        <span className="nd-kind"><i />진로탐색 노트</span>
         <Badge state={state} />
         <div className="nd-actions">
-          <ScrapButton input={{ type: "note", ref_id: note.id, title: title || "제목 없음", meta: { sub: "내 노트", note: body.slice(0, 300) }, loc: { ...loc, note: note.id } }} />
           <button className="btn sm primary" onClick={async () => { if (await commit()) toast("노트를 저장했어요"); else toast("저장하지 못했어요"); }}><Icon name="check" />저장</button>
           <button className="btn sm danger" onClick={() => setConfirm(true)}><Icon name="trash" />삭제</button>
           <button className="icon-btn" onClick={onClose} aria-label="노트 닫기"><Icon name="x" /></button>
@@ -107,7 +105,7 @@ export function NoteDock({ note, projects, loc, onChange, onDeleted, onClose }: 
           return <button key={p.id} className={"pchip" + (on ? " on" : "")} aria-pressed={on} onClick={() => toggleLink(p.id)}>{on ? "✓ " : "+ "}{p.title}</button>;
         })}
       </div>
-      <textarea className="nd-body" value={body} placeholder="배운 점, 다음에 해볼 것… 짧게 적어도 괜찮아요." aria-label="노트 본문"
+      <textarea className="nd-body" value={body} placeholder="앞으로 해 보고 싶은 것, 알아봐야겠다 싶은 것, 문득 든 생각… 정답은 없어요. 떠오르는 대로 적어 봐요." aria-label="노트 본문"
         onChange={(e) => { setBody(e.target.value); touch({ body: e.target.value }); }} />
       <div className="nd-meta"><span>만든 날 {noteDate(note.created_at)}</span><span>수정 {noteDate(note.updated_at)}</span></div>
 
@@ -141,7 +139,6 @@ export function ProjectDock({ project, notes, loc, onOpenNote, onAdd, onClose }:
         <span className="nd-kind proj"><i />프로젝트</span>
         <h3>{project.title}</h3>
         <div className="nd-actions">
-          <ScrapButton input={{ type: "project", ref_id: project.id, title: project.title, meta: { sub: "프로젝트" }, loc: { ...loc, project: project.id } }} />
           <Link className="btn sm" href={`/projects/${project.id}?tab=gnotes`}>프로젝트 관리</Link>
           <button className="btn sm primary" onClick={onAdd}><Icon name="plus" />노트 추가</button>
           <button className="icon-btn" onClick={onClose} aria-label="닫기"><Icon name="x" /></button>
@@ -158,7 +155,7 @@ export function ProjectDock({ project, notes, loc, onOpenNote, onAdd, onClose }:
           ))}
         </div>
       ) : (
-        <div className="nd-empty">아직 연결된 노트가 없어요. <b>+ 노트 추가</b>로 첫 노트를 남겨보세요.</div>
+        <div className="nd-empty">아직 진로탐색 노트가 없어요. <b>+ 노트 추가</b>로 계획이나 궁금한 것을 가볍게 적어 봐요.</div>
       )}
     </section>
   );
@@ -183,10 +180,10 @@ export function AddGraphNoteModal({ projects, preset, onCreate, onClose }: {
     if (done) onClose();
   }
   return (
-    <Modal title="새 노트" onClose={onClose}>
+    <Modal title="새 진로탐색 노트" onClose={onClose}>
       <div className="field">
         <label>제목</label>
-        <input value={title} maxLength={60} placeholder="예: 인터뷰 질문 만드는 법" onChange={(e) => setTitle(e.target.value)}
+        <input value={title} maxLength={60} placeholder="예: 내년에 해 보고 싶은 프로젝트, 알아볼 학과" onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) ok(); }} />
       </div>
       <div className="field">

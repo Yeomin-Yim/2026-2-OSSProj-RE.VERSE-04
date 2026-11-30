@@ -536,7 +536,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
             <span><i style={{ background: COLORS.posting }} />채용공고</span>
             <span><i style={{ background: "#fff", border: "2px solid #80A5DE" }} />준비 정보</span>
             <span><i className="sq" />프로젝트</span>
-            <span><i className="nt" />내 노트</span>
+            <span><i className="nt" />진로탐색 노트</span>
           </div>
           <LockButton c={control} />
           <GraphHint c={control} />
@@ -770,12 +770,12 @@ function ProjectPanel({ project, notes, onAdd }: { project: GraphProject; notes:
       <div className="panel-label">프로젝트</div>
       <h2>{project.title}</h2>
       <p className="desc">{[project.topic, project.start_date ? ym(project.start_date) + (project.end_date ? " – " + ym(project.end_date) : "") : "", STATUS_LABEL[project.status]].filter(Boolean).join(" · ")}</p>
-      <div className="tags" style={{ marginTop: 12 }}><span className="tag">자료 {project.record_count}개</span><span className="tag">연결 노트 {notes}개</span></div>
+      <div className="tags" style={{ marginTop: 12 }}><span className="tag">자료 {project.record_count}개</span><span className="tag">진로탐색 노트 {notes}개</span></div>
       <div className="panel-btns">
         <button className="btn sm primary" onClick={onAdd}><Icon name="plus" />노트 추가</button>
         <Link className="btn sm" href={`/projects/${project.id}?tab=gnotes`}>프로젝트 관리</Link>
       </div>
-      <p className="panel-hint">연결된 노트는 그래프 아래에 모여 있어요.</p>
+      <p className="panel-hint">진로탐색 노트는 그래프 아래에 모여 있어요.</p>
     </>
   );
 }
@@ -783,7 +783,7 @@ function ProjectPanel({ project, notes, onAdd }: { project: GraphProject; notes:
 function NotePanel({ note, projects, onProject }: { note: GraphNote; projects: GraphProject[]; onProject: (pid: string) => void }) {
   return (
     <>
-      <div className="panel-label">내 노트</div>
+      <div className="panel-label">진로탐색 노트</div>
       <h2>{note.title || "제목 없음"}</h2>
       <p className="desc">그래프 아래에서 바로 고칠 수 있어요.</p>
       <h3 className="section-title">연결된 프로젝트</h3>

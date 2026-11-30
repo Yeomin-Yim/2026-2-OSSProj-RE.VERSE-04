@@ -5,7 +5,7 @@ import { autoTitle } from "../../lib/core/projects/autoTitle.ts";
 test("메모 이름: 첫 줄, 길면 자르기", () => {
   assert.equal(autoTitle("memo", { text: "\n  팀 회의 정리\n둘째 줄" }), "팀 회의 정리");
   assert.equal(autoTitle("memo", { text: "가".repeat(40) }).length, 30);
-  assert.equal(autoTitle("memo", { text: "   " }), "메모");
+  assert.equal(autoTitle("memo", { text: "   " }), "노트");
 });
 
 test("링크 이름: 사이트 + 마지막 경로", () => {

@@ -17,7 +17,7 @@ const index: SearchIndex = {
 
 test("검색: 프로젝트 → 자료 → 자료 내용 → 연결 노트 순, 링크는 그 자료/노트를 연다", () => {
   const hits = searchAll(index, "설문");
-  assert.deepEqual(hits.map((h) => h.group), ["프로젝트", "자료", "자료 내용", "연결 노트"]);
+  assert.deepEqual(hits.map((h) => h.group), ["프로젝트", "자료", "자료 내용", "진로탐색 노트"]);
   assert.equal(hits[1].href, "/projects/p2?record=r2");
   assert.equal(hits[2].href, "/projects/p1?record=r1");
   assert.equal(hits[2].label, "친구들에게 설문을 돌리기로 했다.");
@@ -47,7 +47,7 @@ test("검색: 한 그룹이 많아도 다른 그룹 결과가 밀려나지 않�
   const hits = searchAll(many, "설문");
   assert.equal(hits.length, 12);
   assert.ok(hits.some((h) => h.group === "자료 내용"));
-  assert.ok(hits.some((h) => h.group === "연결 노트"));
+  assert.ok(hits.some((h) => h.group === "진로탐색 노트"));
 });
 
 test("발췌: 긴 문장은 일치한 곳 앞뒤만 남기고 …, 강조 구간 나누기", () => {
