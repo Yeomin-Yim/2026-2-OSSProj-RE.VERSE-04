@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deleteRecord, setResult } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useAction } from "@/components/ui/Toast";
 import { MoveNoteModal } from "./MoveNoteModal";
 import { NoteModal } from "./NoteModal";
-import { DRAGGING_CLASS, MOVE_FAILED, NOTE_MIME, type DraggedNote } from "./dragNote";
+import { acceptDragEverywhere, dragGhost, dragState, DRAGGING_CLASS, MOVE_FAILED, NOTE_MIME, type DraggedNote } from "./dragNote";
 import { kindIcon, kindLabel, ymd } from "./format";
 import type { ProjectRow, RecordView, TagInfo } from "./types";
 
@@ -24,9 +24,11 @@ interface Props {
 }
 
 /** 자료 목록: 제목 · 유형 · 날짜 (본문은 자료를 눌러 연 창에서, D035). 한 줄마다 ⋮ 메뉴(내용 보기 · 결과물 표시 · 다른 프로젝트로 옮기기 · 삭제)가 있다. */
-export function NoteList({ records, empty, userName, projects, openId }: Props) {
+export function NoteList({ records, empty, projects, openId }: Props) {
   const { pending, run } = useAction();
   const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null);
+  const stopAccept = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopAccept.current?.(), []);
   const [viewId, setViewId] = useState<string | null>(openId ?? null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [moveId, setMoveId] = useState<string | null>(null);
@@ -82,12 +84,21 @@ export function NoteList({ records, empty, userName, projects, openId }: Props) 
             const note: DraggedNote = { id: r.id, title: r.title, projectId: r.project_id };
             e.dataTransfer.setData(NOTE_MIME, JSON.stringify(note));
             e.dataTransfer.effectAllowed = "move";
+            // 커서 옆 카드 · 어디서든 '옮기기' 커서 (금지 표시가 '안 된다'로 오해되지 않게, D095)
+            const ghost = dragGhost(r.title);
+            e.dataTransfer.setDragImage(ghost, 16, 18);
+            setTimeout(() => ghost.remove(), 0);
+            dragState.dropped = false;
+            stopAccept.current?.();
+            stopAccept.current = acceptDragEverywhere();
             document.body.classList.add(DRAGGING_CLASS);
             setMenu(null);
           }}
           onDragEnd={(e) => {
             document.body.classList.remove(DRAGGING_CLASS);
-            if (e.dataTransfer.dropEffect === "move") setGone((g) => new Set(g).add(r.id));
+            stopAccept.current?.(); stopAccept.current = null;
+            if (dragState.dropped) setGone((g) => new Set(g).add(r.id));
+            dragState.dropped = false;
           }}
         >
           <div className="ico"><Icon name={kindIcon(r.kind)} /></div>
@@ -96,7 +107,7 @@ export function NoteList({ records, empty, userName, projects, openId }: Props) 
               {r.title}
               {r.is_result && <span className="tag-result">결과물</span>}
             </b>
-            <small>{ymd(r.recorded_at)} · {userName}{r.has_file ? " · 원본 파일" : ""}</small>
+            <small>{ymd(r.recorded_at)}{r.has_file ? " · 원본 파일" : ""}</small>
           </button>
           <span className="type">{kindLabel(r.kind)}</span>
           <button className="icon-btn" aria-label={`${r.title} 메뉴`} aria-haspopup="menu" aria-expanded={menu?.id === r.id} onClick={(e) => openMenu(e, r.id)}>

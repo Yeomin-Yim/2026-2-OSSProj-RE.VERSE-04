@@ -137,18 +137,19 @@ export interface ExistingProject {
 }
 
 /** 칸 목록(이미 글로 바꾼 것)과 기존 프로젝트를 보내 묶음을 받는다. 검증은 부르는 쪽에서 한다. */
-export async function groupSessions(sessionsText: string, existing: ExistingProject[]) {
+export async function groupSessions(sessionsText: string, existing: ExistingProject[], effort: "low" | "medium" = GROUP_EFFORT, outer?: AbortSignal, hints: string[] = []) {
   const projects = existing.length
     ? existing
         .map((p) => [`- ${p.id}: ${p.title}`, p.topic && `  주제: ${p.topic}`, p.recent_notes?.length && `  최근 노트: ${p.recent_notes.join(" / ")}`].filter(Boolean).join("\n"))
         .join("\n")
     : "(없음)";
   // medium 은 보통 15~30초지만 가끔 90초를 넘는다(D045 실측). 35초 안에 안 오면 같은 요청을 하나 더 보내 먼저 온 것을 쓴다
-  return hedged((signal) => callJson<GroupResult>(
-    "group",
-    GROUP_SCHEMA,
-    [{ type: "input_text", text: `${GROUP_PROMPT}\n\n## 기존 프로젝트\n${projects}\n\n## 기록 칸\n${sessionsText}` }],
-    GROUP_EFFORT,
-    signal,
-  ), GROUP_HEDGE_MS);
+  // 학생이 직접 알려 준 이번 학기 프로젝트 (D100). 참고일 뿐 — 기록에 근거가 있을 때만 그 이름을 쓴다
+  const told = hints.length
+    ? `\n\n## 학생이 알려 준 이번 학기 프로젝트\n학생이 기다리는 동안 직접 적은 이름이다. 기록이 이 프로젝트의 것이면 이 이름을 프로젝트 제목으로 쓰고, 같은 프로젝트를 여러 개로 쪼개지 않는 기준으로 삼는다. 기록에 근거가 없는 이름으로 빈 프로젝트를 만들지 않고, 목록에 없는 프로젝트가 기록에 있으면 평소처럼 만든다.\n${hints.map((h) => "- " + h).join("\n")}`
+    : "";
+  const content = [{ type: "input_text", text: `${GROUP_PROMPT}\n\n## 기존 프로젝트\n${projects}${told}\n\n## 기록 칸\n${sessionsText}` }];
+  // 빠른 묶기(low)는 한 번만, 꼼꼼한 묶기는 늦으면 하나 더 (D045). outer 로 바깥에서 그만두게 할 수 있다 (D096)
+  if (effort === "low") return callJson<GroupResult>("group-fast", GROUP_SCHEMA, content, "low", outer);
+  return hedged((signal) => callJson<GroupResult>("group", GROUP_SCHEMA, content, effort, outer ? AbortSignal.any([signal, outer]) : signal), GROUP_HEDGE_MS);
 }

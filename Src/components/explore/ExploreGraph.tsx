@@ -8,6 +8,7 @@
 // 예시 데이터는 시연 모드(?demo=1)에서만, 화면 위 띠로 구분해서 보여 준다.
 // 그림은 SVG (라이브러리 없음). 노트·스크랩·체크리스트·탐색 위치는 DB 에 저장한다 (시연 모드 제외).
 
+import { GraphHint, LockButton, pinchOf, useGraphControl, ZoomControls } from "@/components/graph/GraphControls";
 import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -30,6 +31,9 @@ import {
 } from "./layout";
 import { AddGraphNoteModal, NoteDock, ProjectDock } from "./NoteDock";
 import styles from "./explore.module.css";
+
+/** 좌표를 소수 둘째 자리로 — 서버(Node)와 브라우저의 cos·sin 끝자리가 달라 생기는 hydration 경고 방지 (D092) */
+const q = (v: number) => Math.round(v * 100) / 100;
 
 export interface ExplorePlace { mode: Mode | null; path: string[]; sel: string | null }
 
@@ -95,6 +99,11 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   // ───── 화면 크기 · 확대
   const stage = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const control = useGraphControl();
+  const ctl = useRef(control);
+  useEffect(() => { ctl.current = control; });
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d: number; mx: number; my: number; view: View } | null>(null);
   const [size, setSize] = useState({ w: 900, h: 640 });
   const [view, setView] = useState<View>({ k: 1, x: 450, y: 260 });
   const [instant, setInstant] = useState(true);
@@ -251,7 +260,6 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     scrollTo("exDock");
     return true;
   }
-  const defaultPids = () => (dock?.type === "project" ? [dock.id] : dock?.type === "note" ? notes.find((n) => n.id === dock.id)?.project_ids ?? [] : []);
 
   // ───── 끌기: 빈 곳 = 화면 이동, 노트·프로젝트 = 위치 옮기기
   const drag = useRef<{ id: number; sx: number; sy: number; vx: number; vy: number; moved: boolean; node?: LNode } | null>(null);
@@ -260,8 +268,23 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     const s = rect ? size.w / rect.width : 1;
     return { dx: dx * s, dy: dy * s };
   };
+  /** 화면 좌표 → svg 좌표(viewBox 단위) */
+  const svgPoint = (e: { clientX: number; clientY: number }) => {
+    const el = svgRef.current, rect = el?.getBoundingClientRect();
+    // viewBox 폭을 직접 읽는다 (휠 처리기는 처음 한 번만 만들어서 size 상태가 옛값일 수 있다)
+    const s = el && rect?.width ? el.viewBox.baseVal.width / rect.width : 1;
+    return { x: (e.clientX - (rect?.left ?? 0)) * s, y: (e.clientY - (rect?.top ?? 0)) * s };
+  };
   function onPointerDown(e: React.PointerEvent<SVGSVGElement>) {
     if (e.button !== 0) return;
+    // 한 번 누르면 휠·두 손가락 확대가 켜진다 (D094)
+    control.activate();
+    pts.current.set(e.pointerId, svgPoint(e));
+    if (pts.current.size === 2) {
+      drag.current = null; setDragPos(null);
+      if (!control.locked) { setInstant(true); pinch.current = { ...pinchOf(pts.current), view }; }
+      return;
+    }
     const hit = (e.target as Element).closest<SVGGElement>("[data-node]");
     const node = hit ? byId.get(hit.dataset.node!) : undefined;
     if (hit && !(node && (node.kind === "note" || node.kind === "project"))) return; // 일반 노드는 click 으로
@@ -269,15 +292,25 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, node };
   }
   function onPointerMove(e: React.PointerEvent<SVGSVGElement>) {
+    if (pts.current.has(e.pointerId)) pts.current.set(e.pointerId, svgPoint(e));
+    const pz = pinch.current;
+    if (pz && pts.current.size === 2) {
+      const now = pinchOf(pts.current);
+      const k = Math.min(2.5, Math.max(0.35, pz.view.k * (now.d / pz.d)));
+      setView({ k, x: now.mx - ((pz.mx - pz.view.x) * k) / pz.view.k, y: now.my - ((pz.my - pz.view.y) * k) / pz.view.k });
+      return;
+    }
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     const { dx, dy } = toWorld(e.clientX - d.sx, e.clientY - d.sy);
     if (Math.abs(dx) + Math.abs(dy) > 4) { if (!d.moved) setInstant(true); d.moved = true; }
     if (!d.moved) return;
     if (d.node) setDragPos({ id: d.node.id, x: d.node.x + dx / view.k, y: d.node.y + dy / view.k });
-    else setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
+    else if (!control.locked) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy })); // 고정이면 화면은 그대로
   }
   function onPointerUp(e: React.PointerEvent<SVGSVGElement>) {
+    pts.current.delete(e.pointerId);
+    if (pinch.current && pts.current.size < 2) { pinch.current = null; setInstant(false); return; }
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
@@ -296,13 +329,22 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     }
     if (!d.moved && gsel) { setSel(null); setDock(null); } // 빈 곳을 누르면 선택 해제
   }
-  // 확대·축소는 아래 +/− 버튼으로만 (사람 요청: 휠·트랙패드로 확대되는 게 불편).
-  //   일반 휠·두 손가락 스크롤 → 막지 않는다 (페이지가 평소처럼 스크롤된다)
-  //   트랙패드 핀치(브라우저가 ctrl+휠로 보냄)·Safari 제스처 → 그래프 위에서는 막는다 (페이지 전체가 확대되지 않게)
+  // 휠 확대는 그래프를 한 번 누른 뒤에만 (D094 — 예전엔 휠 확대가 불편하다는 요청으로 버튼만 있었다).
+  //   꺼져 있을 때: 일반 휠·두 손가락 스크롤은 막지 않는다(페이지 스크롤) + 잠깐 안내
+  //   트랙패드 핀치(브라우저가 ctrl+휠로 보냄)·Safari 제스처 → 그래프 위에서는 늘 막는다 (페이지 전체가 확대되지 않게)
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
-    const onWheel = (e: WheelEvent) => { if (e.ctrlKey) e.preventDefault(); };
+    const onWheel = (e: WheelEvent) => {
+      if (!ctl.current.enabledRef.current) { if (e.ctrlKey) e.preventDefault(); ctl.current.nudge(); return; }
+      e.preventDefault();
+      const p = svgPoint(e);
+      setInstant(true);
+      setView((v) => {
+        const k = Math.min(2.5, Math.max(0.35, v.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016))));
+        return { k, x: p.x - ((p.x - v.x) * k) / v.k, y: p.y - ((p.y - v.y) * k) / v.k };
+      });
+    };
     const onGesture = (e: Event) => e.preventDefault();
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("gesturestart", onGesture);
@@ -312,8 +354,9 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
       el.removeEventListener("gesturestart", onGesture);
       el.removeEventListener("gesturechange", onGesture);
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- svgPoint 는 ref·크기만 읽는다
   function zoomBy(f: number) {
+    if (control.locked) return;
     setInstant(false);
     setView((v) => {
       const k = Math.min(2.5, Math.max(0.35, v.k * f)), cx = size.w / 2, cy = size.h / 2;
@@ -346,7 +389,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     const tx = (isNote ? r * 1.2 : r) + 8;
     const ty = n.sub ? -fs * 0.55 : 0;
     return (
-      <g key={gen + ":" + n.id} data-node={n.id} transform={`translate(${n.x} ${n.y})`}
+      <g key={gen + ":" + n.id} data-node={n.id} transform={`translate(${q(n.x)} ${q(n.y)})`}
         className={[styles.node, isNote ? styles.note : "", dimNode(n) ? styles.dim : ""].join(" ")}
         role="button" tabIndex={0} aria-label={`${n.label}${n.sub ? ", " + n.sub : ""}`} aria-pressed={on}
         onClick={() => { if (n.kind !== "note" && n.kind !== "project") onNodeClick(n); }}
@@ -391,7 +434,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     const w = (l.label?.length ?? 0) * fs * 0.95 + 8 * k, h = fs + 5 * k;
     return (
       <g key={gen + ":" + l.s + ">" + l.t + i} className={delay >= 0 ? styles.fade : undefined} style={delay >= 0 ? { animationDelay: delay + 260 + "ms" } : undefined}>
-        <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={color} strokeWidth={width} strokeDasharray={l.kind === "evidence" ? "4 4" : undefined} />
+        <line x1={q(a.x)} y1={q(a.y)} x2={q(b.x)} y2={q(b.y)} stroke={color} strokeWidth={width} strokeDasharray={l.kind === "evidence" ? "4 4" : undefined} />
         {showLabel && (
           <g>
             <rect x={mx - w / 2} y={my - h / 2} width={w} height={h} rx={4 * k} className={styles.edgeLabelBg} />
@@ -410,7 +453,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   return (
     <>
       <div className="workspace">
-        <section className="graph-shell" aria-label="진로 탐색 그래프">
+        <section ref={(el) => { control.shellRef.current = el; }} className={"graph-shell" + (control.active && !control.locked ? " g-on" : "")} aria-label="진로 탐색 그래프">
           <div className="graph-toolbar">
             <div className="crumbs">
               {!mode ? <span className="lm-crumb current">탐색 시작</span> : crumbs.map((n, i) => (
@@ -420,38 +463,35 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
                 </span>
               ))}
             </div>
+            {/* 관점 5개를 버튼 하나로 (D098): 버튼이 줄바꿈되던 문제. 누르면 설명과 함께 고른다 */}
             {mode && data[mode].lenses && (
-              <div className="lens-tabs" role="tablist" aria-label="추천 관점">
-                {(Object.keys(LENS_LABEL) as LensKey[]).map((k) => (
-                  <button key={k} role="tab" aria-selected={lens === k}
-                    title={data[mode].lenses?.[k]?.length ? LENS_HINT[k] : k === "deep" ? "지금 기록으로는 종합과 같은 결과예요. 한 프로젝트를 더 깊게 기록하면 달라져요." : "이 관점으로 겹치는 학과·직무가 아직 없어요."}
-                    className={"tool-btn" + (lens === k ? " active" : "")}
-                    disabled={!data[mode].lenses?.[k]?.length}
-                    onClick={() => { setLens(k); setPath([]); setSel(null); setPostings(null); setMoved({}); }}>
-                    {LENS_LABEL[k]}
-                  </button>
-                ))}
-              </div>
+              <LensPicker
+                lens={lens}
+                has={(k) => !!data[mode].lenses?.[k]?.length}
+                onPick={(k) => { setLens(k); setPath([]); setSel(null); setPostings(null); setMoved({}); }}
+              />
             )}
             <div className="toolbar-actions">
-              {mode && <button className="tool-btn add" onClick={() => setAdding(defaultPids())}>+ 노트 추가</button>}
-              {mode && <button className="tool-btn" disabled={revealing || loading} onClick={() => generate(900)} title="생성 모션 다시 보기">↻ 다시 보기</button>}
               {mode && path.length > 0 && <button className="tool-btn" onClick={back}>← 이전</button>}
+              {/* 다시 탐색: 고른 길(대학·취업)의 처음으로 돌아가 추천을 다시 펼친다. 처음부터: 길 고르기부터 (D098) */}
+              {mode && <button className="tool-btn" disabled={revealing || loading} onClick={() => { setPath([]); setPostings(null); setMoved({}); generate(700); }} title="이 길의 추천을 처음부터 다시 펼쳐요">↻ 다시 탐색</button>}
               <button className="tool-btn" onClick={reset}>처음부터</button>
+              <LockButton c={control} inline />
             </div>
           </div>
 
           <div className="stage" ref={stage} style={revealing ? { pointerEvents: "none" } : undefined}>
             <svg ref={svgRef} className={styles.svg} viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="xMidYMid meet"
               role="group" aria-label="탐색 그래프" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-              onPointerCancel={() => { drag.current = null; setDragPos(null); }}>
+              onPointerCancel={(e) => { pts.current.delete(e.pointerId); pinch.current = null; drag.current = null; setDragPos(null); }}
+              style={{ touchAction: control.active && !control.locked ? "none" : "pan-x pan-y" }}>
               <g className={styles.world + (instant ? " " + styles.instant : "")} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
                 <g aria-hidden="true">
                   {STARS.links.map((l, i) => {
                     const a = STARS.nodes[+l.s.slice(2)], b = STARS.nodes[+l.t.slice(2)];
-                    return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="rgba(128,165,222,.18)" strokeWidth={0.5} />;
+                    return <line key={i} x1={q(a.x)} y1={q(a.y)} x2={q(b.x)} y2={q(b.y)} stroke="rgba(128,165,222,.18)" strokeWidth={0.5} />;
                   })}
-                  {STARS.nodes.map((s) => <circle key={s.id} cx={s.x} cy={s.y} r={s.r} fill={(s.tone ?? 0) > 0.8 ? "rgba(128,165,222,.38)" : "rgba(128,165,222,.2)"} />)}
+                  {STARS.nodes.map((s) => <circle key={s.id} cx={q(s.x)} cy={q(s.y)} r={s.r} fill={(s.tone ?? 0) > 0.8 ? "rgba(128,165,222,.38)" : "rgba(128,165,222,.2)"} />)}
                 </g>
                 {layout.links.map(renderLink)}
                 {nodes.map(renderNode)}
@@ -491,13 +531,10 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
             <span><i style={{ background: COLORS.posting }} />채용공고</span>
             <span><i style={{ background: "#fff", border: "2px solid #80A5DE" }} />준비 정보</span>
             <span><i className="sq" />프로젝트</span>
-            <span><i className="nt" />내 노트</span>
+            <span><i className="nt" />진로탐색 노트</span>
           </div>
-          <div className="zoom">
-            <button onClick={() => zoomBy(1.3)} aria-label="확대">+</button>
-            <button onClick={() => zoomBy(1 / 1.3)} aria-label="축소">−</button>
-            <button onClick={() => { setInstant(false); fit(); }} aria-label="전체 보기" title="전체 보기">⤢</button>
-          </div>
+          <GraphHint c={control} />
+          <ZoomControls disabled={control.locked} onIn={() => zoomBy(1.3)} onOut={() => zoomBy(1 / 1.3)} onFit={() => { setInstant(false); fit(); }} />
         </section>
 
         <aside className="lm-panel" aria-live="polite">
@@ -727,12 +764,12 @@ function ProjectPanel({ project, notes, onAdd }: { project: GraphProject; notes:
       <div className="panel-label">프로젝트</div>
       <h2>{project.title}</h2>
       <p className="desc">{[project.topic, project.start_date ? ym(project.start_date) + (project.end_date ? " – " + ym(project.end_date) : "") : "", STATUS_LABEL[project.status]].filter(Boolean).join(" · ")}</p>
-      <div className="tags" style={{ marginTop: 12 }}><span className="tag">자료 {project.record_count}개</span><span className="tag">연결 노트 {notes}개</span></div>
+      <div className="tags" style={{ marginTop: 12 }}><span className="tag">자료 {project.record_count}개</span><span className="tag">진로탐색 노트 {notes}개</span></div>
       <div className="panel-btns">
         <button className="btn sm primary" onClick={onAdd}><Icon name="plus" />노트 추가</button>
         <Link className="btn sm" href={`/projects/${project.id}?tab=gnotes`}>프로젝트 관리</Link>
       </div>
-      <p className="panel-hint">연결된 노트는 그래프 아래에 모여 있어요.</p>
+      <p className="panel-hint">진로탐색 노트는 그래프 아래에 모여 있어요.</p>
     </>
   );
 }
@@ -740,7 +777,7 @@ function ProjectPanel({ project, notes, onAdd }: { project: GraphProject; notes:
 function NotePanel({ note, projects, onProject }: { note: GraphNote; projects: GraphProject[]; onProject: (pid: string) => void }) {
   return (
     <>
-      <div className="panel-label">내 노트</div>
+      <div className="panel-label">진로탐색 노트</div>
       <h2>{note.title || "제목 없음"}</h2>
       <p className="desc">그래프 아래에서 바로 고칠 수 있어요.</p>
       <h3 className="section-title">연결된 프로젝트</h3>
@@ -754,6 +791,41 @@ function NotePanel({ note, projects, onProject }: { note: GraphNote; projects: G
       ) : <div className="hint">연결된 프로젝트가 없어요.</div>}
       <p className="panel-hint">노트 노드를 끌어서 위치를 옮길 수 있어요.</p>
     </>
+  );
+}
+
+/** 추천 관점 고르기: 버튼 하나 + 펼치는 목록 (D098) */
+function LensPicker({ lens, has, onPick }: { lens: LensKey; has: (k: LensKey) => boolean; onPick: (k: LensKey) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", out);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", out); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="lens-pick" ref={box}>
+      <button type="button" className={"tool-btn lens-pick-btn" + (open ? " active" : "")} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className="lens-pick-k">관점</span>{LENS_LABEL[lens]}<Icon name="chevD" />
+      </button>
+      {open && (
+        <div className="lens-pop" role="listbox" aria-label="추천 관점">
+          {(Object.keys(LENS_LABEL) as LensKey[]).map((k) => {
+            const ok = has(k);
+            return (
+              <button key={k} type="button" role="option" aria-selected={lens === k} disabled={!ok} className={"lens-opt" + (lens === k ? " on" : "")}
+                onClick={() => { onPick(k); setOpen(false); }}>
+                <b>{LENS_LABEL[k]}</b>
+                <small>{ok ? LENS_HINT[k] : k === "deep" ? "지금 기록으로는 종합과 같아요. 한 프로젝트를 더 깊게 기록하면 달라져요." : "이 관점으로 겹치는 곳이 아직 없어요."}</small>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 

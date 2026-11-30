@@ -23,3 +23,5 @@ export * from "./projects/safeLinks.ts";
 export * from "./projects/linkMeta.ts";
 export * from "./projects/tagEdits.ts";
 export * from "./projects/studentFacts.ts";
+export * from "./gcam-import/hints.ts";
+export * from "./gcam-import/subjects.ts";

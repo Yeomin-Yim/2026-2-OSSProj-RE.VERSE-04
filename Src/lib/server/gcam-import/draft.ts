@@ -1,6 +1,7 @@
 // 거캠 회고록 가져오기: OCR 결과 → 프로젝트·노트 초안.
 // 상대 경로로 불러온다: 터미널 시험 스크립트(node)에서도 그대로 쓰기 위해서.
 
+import { canonicalSubjects } from "../../core/gcam-import/subjects.ts";
 import { checkAssignment, parseSessions, resolveAssignment, type GcamUnit, type Session } from "../../core/gcam-import/gcam.ts";
 import type { Usage } from "../openai.ts";
 import { CLASS_SUBJECTS, groupSessions, type ExistingProject } from "./group.ts";
@@ -25,6 +26,8 @@ export const GENERAL_PROJECT = "일반 활동";
 
 export interface Draft {
   projects: DraftProject[];
+  /** 학생이 기다리는 동안 알려 준 이번 학기 프로젝트 이름 (D100). 묶기 AI 참고 + 저장 전에 닮은 제목을 이 말로 */
+  hints?: string[];
   /**
    * 프로젝트가 아닌 노트. 옮기지 않으면 '일반 활동'으로 저장한다.
    *   kind school: 학교생활·행사 (묻지 않음) · unsure: 학생에게 확인 (candidates 첫째가 추천)
@@ -65,7 +68,12 @@ export interface ImportResult {
  * 오전 과목 칸은 코드가 과목 프로젝트('국어' 등, 학기 구분 없이 축적)에 넣고,
  * 나머지 칸은 AI 가 묶는다. AI 결과가 단위를 빠뜨리거나 겹치면 다시 묻지 않고 규칙으로 바로잡는다(resolveAssignment).
  */
-export async function buildDraft(units: GcamUnit[], existing: ExistingProject[]) {
+/** 빠른 묶기를 먼저 써 볼지 (끄려면 GCAM_FAST_GROUP=0). 꼼꼼한 묶기의 생각 정도는 group.ts 와 같은 환경 변수 */
+// 사람 판단(D100): 한 번이라도 정확하게 묶는 게 낫다 → 기본은 끔. 켜려면 GCAM_FAST_GROUP=1
+const FAST_GROUP = process.env.GCAM_FAST_GROUP === "1";
+const GROUP_CAREFUL = (process.env.OPENAI_GROUP_EFFORT as "low" | "medium" | undefined) || "medium";
+
+export async function buildDraft(units: GcamUnit[], existing: ExistingProject[], hints: string[] = []) {
   const { sessions, dropped } = parseSessions(units);
   const unitText = new Map(units.map((u) => [u.id, u.text]));
   const sessionOf = new Map(sessions.flatMap((s) => s.units.map((u) => [u.id, s] as const)));
@@ -80,6 +88,10 @@ export async function buildDraft(units: GcamUnit[], existing: ExistingProject[])
     general_project_id: existing.find((p) => p.title.trim() === GENERAL_PROJECT)?.id ?? null,
     excluded: [{ unit_ids: dropped, reason: "머리글·빈 칸·마지막 수정" }],
   };
+
+  // ⓪ 과목 이름표 OCR 흔들림 바로잡기 (글맬랩·글랩랩 → 글말랩, D102)
+  const fixSubject = canonicalSubjects(sessions.flatMap((s) => (s.subject ? [s.subject] : [])), existing.map((p) => p.title));
+  for (const s of sessions) if (s.subject && fixSubject.has(s.subject)) s.subject = fixSubject.get(s.subject)!;
 
   // ① 과목 칸 → 과목 프로젝트
   for (const s of sessions.filter((s) => s.subject)) {
@@ -100,7 +112,22 @@ export async function buildDraft(units: GcamUnit[], existing: ExistingProject[])
     // 과목·일반 활동 프로젝트는 코드 담당이라 AI 에게 보이지 않는다 (보이면 '기타' 칸을 '국어'에 붙이곤 했다)
     const subjects = new Set([...draft.projects.map((p) => p.title), GENERAL_PROJECT]);
     const aiExisting = existing.filter((p) => !subjects.has(p.title.trim()));
-    const { json, usage: u } = await groupSessions(sessionsText(rest), aiExisting);
+    // 빠른 묶기와 꼼꼼한 묶기를 함께 보낸다 (D096). 빠른 쪽(≈10초)이 칸을 하나도 빠뜨리지 않고 번호도 다 맞으면 그걸 쓰고
+    // 꼼꼼한 쪽(40~75초)은 그만둔다. 하나라도 빠뜨렸으면 지금까지처럼 꼼꼼한 결과를 기다린다 (low 실측: 빠뜨린 칸 5, 2026-11-23)
+    const text = sessionsText(rest);
+    const stop = new AbortController();
+    const careful = groupSessions(text, aiExisting, GROUP_CAREFUL, stop.signal, hints);
+    careful.catch(() => {}); // 빠른 쪽을 쓰고 그만둘 때 처리 안 된 거부가 남지 않게
+    let picked: Awaited<typeof careful> | null = null;
+    if (FAST_GROUP) {
+      const fast = await groupSessions(text, aiExisting, "low", undefined, hints).catch(() => null);
+      if (fast) {
+        const check = resolveAssignment(rest, [...fast.json.projects.flatMap((p) => p.notes.map((n) => n.unit_ids)), ...fast.json.unassigned.map((n) => n.unit_ids), ...fast.json.excluded.map((e) => e.unit_ids)]);
+        if (!check.missing.length && !check.fixes.length) { picked = fast; stop.abort(); }
+        else usage.push({ ...fast.usage, problems: [`빠른 묶기 버림: 빠진 칸 ${check.missing.length} · 고친 곳 ${check.fixes.length}`] });
+      }
+    }
+    const { json, usage: u } = picked ?? (await careful);
     const notes = json.projects.flatMap((p) => p.notes);
     // 묶음 순서: 프로젝트 노트 → 미분류 → 제외. 겹치면 앞쪽이 이긴다
     const { groups, missing, fixes } = resolveAssignment(rest, [

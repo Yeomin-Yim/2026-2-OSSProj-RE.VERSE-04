@@ -14,9 +14,9 @@ import type { Scrap, ScrapType } from "@/lib/server/student/scraps";
 import { isClosed, isPostingScrap, postingMeta, postingTodoKey } from "./posting";
 
 type Tab = "all" | "university" | "major" | "job" | "posting" | "node";
-const TABS: [Tab, string][] = [["all", "전체"], ["university", "대학"], ["major", "학과"], ["job", "직무"], ["posting", "채용공고"], ["node", "노드 노트"]];
+const TABS: [Tab, string][] = [["all", "전체"], ["university", "대학"], ["major", "학과"], ["job", "직무"], ["posting", "채용공고"], ["node", "진로탐색 노트"]];
 const KIND: Record<ScrapType, [string, IconName]> = {
-  university: ["대학", "graph"], major: ["학과", "graph"], job: ["직무", "graph"], note: ["노드 노트", "pen"], project: ["프로젝트", "home"],
+  university: ["대학", "graph"], major: ["학과", "graph"], job: ["직무", "graph"], note: ["진로탐색 노트", "pen"], project: ["프로젝트", "home"],
 };
 const tabOf = (s: Scrap): Tab => (isPostingScrap(s) ? "posting" : s.type === "note" || s.type === "project" ? "node" : s.type);
 
@@ -124,7 +124,7 @@ export function ScrapsView() {
       <div className="page-head">
         <div>
           <h1 className="title">스크랩</h1>
-          <p className="subtitle">다시 보고 싶은 대학·학과·직무·채용공고와 노드 노트를 모아 둬요.</p>
+          <p className="subtitle">다시 보고 싶은 대학·학과·직무·채용공고와 진로탐색 노트를 모아 둬요.</p>
         </div>
         <span className="sample-badge">{scraps.length}개</span>
       </div>

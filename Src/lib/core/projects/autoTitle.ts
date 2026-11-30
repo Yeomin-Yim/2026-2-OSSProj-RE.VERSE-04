@@ -8,7 +8,7 @@ const cut = (s: string) => (s.length > MAX ? s.slice(0, MAX - 1).trimEnd() + "�
 export function autoTitle(kind: "link" | "memo", input: { url?: string; text?: string }): string {
   if (kind === "memo") {
     const line = (input.text ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
-    return cut(line) || "메모";
+    return cut(line) || "노트";
   }
   const raw = (input.url ?? "").trim();
   try {

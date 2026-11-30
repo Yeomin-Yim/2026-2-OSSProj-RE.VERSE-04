@@ -92,7 +92,10 @@ export function ScrapButton({ input, className }: { input: ScrapInput; className
 }
 
 /** 프로토타입 RC.ui.todoList — 해야 할 일 체크리스트 (todos 표). 아직 저장한 적 없는 목록은 기본 항목을 보여 준다. */
-export function TodoList({ todoKey, defaults = [], title = "해야 할 일" }: { todoKey: string; defaults?: string[]; title?: string }) {
+/**
+ * bare: 머리 줄 없이 (바깥 Fold 가 머리 줄을 그린다, D087). limit: 그보다 많으면 '+n개 더 보기'
+ */
+export function TodoList({ todoKey, defaults = [], title = "해야 할 일", bare = false, limit }: { todoKey: string; defaults?: string[]; title?: string; bare?: boolean; limit?: number }) {
   const { todos, setTodos, readOnly } = useStudent();
   const toast = useToast();
   const [text, setText] = useState("");
@@ -102,6 +105,8 @@ export function TodoList({ todoKey, defaults = [], title = "해야 할 일" }: {
   const virtual = !saved.length;
   const list = virtual ? defaults.map((d, i) => ({ id: "default:" + i, key: todoKey, text: d, done: false, created_at: "" })) : saved;
   const done = list.filter((t) => t.done).length;
+  const [showAll, setShowAll] = useState(false);
+  const shown = limit && !showAll ? list.slice(0, limit) : list;
 
   function apply(change: Parameters<typeof changeTodo>[2]) {
     if (readOnly) { toast("시연 모드에서는 체크리스트를 저장하지 않아요"); return; }
@@ -122,7 +127,7 @@ export function TodoList({ todoKey, defaults = [], title = "해야 할 일" }: {
   // 모양 (D076): 손으로 만든 체크 상자 · 얇은 진행 막대 · 마우스를 올려야 보이는 × · 테두리 없는 추가 줄
   return (
     <div className={"todo" + (all ? " all-done" : "")} aria-busy={pending}>
-      <div className="todo-head">
+      {!bare && <div className="todo-head">
         <b>{title}</b>
         {list.length > 0 && (
           <span className="todo-meter" aria-label={`${list.length}개 중 ${done}개 완료`}>
@@ -130,10 +135,10 @@ export function TodoList({ todoKey, defaults = [], title = "해야 할 일" }: {
             <span className="todo-prog">{done}/{list.length}</span>
           </span>
         )}
-      </div>
+      </div>}
       {list.length ? (
         <ul className="todo-list">
-          {list.map((t) => (
+          {shown.map((t) => (
             <li key={t.id} className={t.done ? "done" : ""}>
               <label>
                 <input type="checkbox" className="todo-check" checked={t.done} disabled={readOnly || pending} onChange={() => apply({ op: "toggle", id: t.id })} />
@@ -147,6 +152,13 @@ export function TodoList({ todoKey, defaults = [], title = "해야 할 일" }: {
               </button>
             </li>
           ))}
+          {limit && list.length > limit && (
+            <li className="todo-more">
+              <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+                {showAll ? "접기" : `${list.length - limit}개 더 보기`}
+              </button>
+            </li>
+          )}
         </ul>
       ) : null}
       <div className="todo-add">

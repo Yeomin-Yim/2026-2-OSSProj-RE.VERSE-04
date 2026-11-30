@@ -20,8 +20,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <ToastProvider>
-      {/* 처음 들어올 때 로고 인트로 (D027). 이번 브라우저 세션에서 이미 봤으면 그리지 않는다 (D030) */}
-      {!introSeen && <AppIntro />}
+      {/* 처음 들어올 때 로고 인트로 (D027). 열려 있던 중(새로고침)이면 재생하지 않고 '봤음' 연장만 (D088) */}
+      <AppIntro play={!introSeen} />
       <div className="app">
         <Sidebar />
         <div className="main">

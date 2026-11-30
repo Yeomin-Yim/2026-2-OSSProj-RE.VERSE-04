@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation";
 import CobaltSprite, { type SpriteControl } from "./CobaltSprite";
 import { flipFrame, typed } from "@/lib/core/flip";
-import { INTRO_COOKIE_SET } from "@/lib/core/intro";
+import { INTRO_COOKIE_SET, INTRO_REFRESH_MS } from "@/lib/core/intro";
 
 type Phase = "intro" | "idle" | "greet" | "open";
 
@@ -46,8 +46,12 @@ export function LoginStage({ children, initialOpen = false, retryLine, back }: {
   const control = useRef<SpriteControl>({ cx: 0.5, cy: 0.5, size: 1, happy: false, shy: false, paused: !initialOpen });
 
   // 로그인 화면이 이미 인트로를 보여 주므로, 로그인 뒤 메인에서는 다시 보이지 않게 (D027)
+  // 쿠키가 짧아서(D088) 로그인 화면에 오래 머물러도 끝나지 않게 연장한다 — 로그인 직후 인트로가 두 번 나오지 않게
   useEffect(() => {
-    document.cookie = INTRO_COOKIE_SET;
+    const mark = () => { document.cookie = INTRO_COOKIE_SET; };
+    mark();
+    const timer = setInterval(mark, INTRO_REFRESH_MS);
+    return () => clearInterval(timer);
   }, []);
 
   // 화면 폭 · 터치 여부

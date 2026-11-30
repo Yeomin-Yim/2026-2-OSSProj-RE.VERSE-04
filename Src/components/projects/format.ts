@@ -18,7 +18,7 @@ export function monthToDate(month: string, end: boolean): string | null {
 export const STATUS_LABEL = { active: "진행 중", done: "완료" } as const;
 
 const KIND_LABEL: Record<string, string> = {
-  photo: "사진", link: "링크", memo: "메모",
+  photo: "사진", link: "링크", memo: "노트",
   meeting: "회의록", reflection: "회고", document: "문서", slides: "발표", result: "결과물",
 };
 export const kindLabel = (kind: string) => KIND_LABEL[kind] ?? "파일";
