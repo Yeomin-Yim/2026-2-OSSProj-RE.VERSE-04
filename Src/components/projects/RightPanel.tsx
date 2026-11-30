@@ -131,12 +131,12 @@ export function RightPanel(props: Props) {
     : periodGuess ? `자료를 보니 ${md(project.start_date ?? guess.from)}부터 ${md(guess.to)}까지 한 것 같아. 맞아?`
     : g ? SAY[g.key].say : "이 프로젝트는 포트폴리오에 쓸 준비가 됐어!";
 
-  // 말이 바뀔 때마다 처음부터 한 글자씩: 말풍선 → 아래 문장 → 버튼 (D064). 패널을 누르면 바로 끝까지
+  // 말이 바뀔 때마다 말풍선만 처음부터 한 글자씩, 끝나면 버튼 (D064 · D066). 패널을 누르면 바로 끝까지
   const shownView = props.switchingTo ? null : view;
   const line = `${say}\u0000${shownView?.text ?? ""}`;
-  const [typing, setTyping] = useState({ line, bubble: false, below: false, skip: false });
-  if (typing.line !== line) setTyping({ line, bubble: false, below: false, skip: false });
-  const typedAll = !props.switchingTo && (typing.skip || (typing.bubble && (!shownView || typing.below)));
+  const [typing, setTyping] = useState({ line, bubble: false, skip: false });
+  if (typing.line !== line) setTyping({ line, bubble: false, skip: false });
+  const typedAll = !props.switchingTo && (typing.skip || typing.bubble);
   const skipTyping = () => { if (!typedAll) setTyping((t) => ({ ...t, skip: true })); };
 
   // 과목·일반 활동은 '수업 기록을 모으는 곳'. 포트폴리오 항목(역할·문제…)을 묻는 건 말이 안 된다
@@ -171,7 +171,8 @@ export function RightPanel(props: Props) {
         <>
           {view && (
             <div className="mascot-view">
-              <Typewriter key={line} text={view.text} speed={14} skip={typing.skip} onDone={() => setTyping((t) => (t.line === line ? { ...t, below: true } : t))} />
+              {/* 저장된 글은 한 번에. 한 글자씩은 로봇 말풍선만 (D066) */}
+              {view.text}
             </div>
           )}
           <div className={"mascot-btns" + (typedAll ? "" : " typing")}>

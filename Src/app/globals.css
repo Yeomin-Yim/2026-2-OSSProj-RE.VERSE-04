@@ -1185,3 +1185,9 @@ span.nv-pno{color:var(--sub)}
 .mascot-panel.switching .ready-head,.mascot-panel.switching .ready-bar,.mascot-panel.switching .chips,.mascot-panel.switching .ready-period,.mascot-panel.switching .mascot-btns{opacity:.45;pointer-events:none;transition:opacity .18s ease-out}
 @keyframes projin{from{opacity:.45}}
 @media (prefers-reduced-motion: reduce){.proj-detail,.mascot-panel .ready-head,.mascot-panel .ready-bar,.mascot-panel .chips,.mascot-panel .ready-period{animation:none}}
+
+/* 자료 끌어서 옮기기 (D066) */
+.note.draggable{cursor:grab}
+.note.draggable:active{cursor:grabbing}
+body.note-dragging .proj-item.drop-ok,body.note-dragging .imp-chip.drop-ok{outline:1.5px dashed var(--lav-line,#9DB5E8);outline-offset:-2px}
+.proj-item.drop-on,.imp-chip.drop-on{outline:2px solid var(--primary)!important;outline-offset:-2px;background:var(--lav,#EEF3FC)}

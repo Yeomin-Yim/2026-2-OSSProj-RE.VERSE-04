@@ -7,6 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useAction } from "@/components/ui/Toast";
 import { MoveNoteModal } from "./MoveNoteModal";
 import { NoteModal } from "./NoteModal";
+import { DRAGGING_CLASS, MOVE_FAILED, NOTE_MIME, type DraggedNote } from "./dragNote";
 import { kindIcon, kindLabel, ymd } from "./format";
 import type { ProjectRow, RecordView, TagInfo } from "./types";
 
@@ -29,6 +30,15 @@ export function NoteList({ records, empty, userName, projects, openId }: Props) 
   const [viewId, setViewId] = useState<string | null>(openId ?? null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [moveId, setMoveId] = useState<string | null>(null);
+  /** 끌어서 다른 프로젝트에 놓은 자료: 서버 응답을 기다리지 않고 바로 숨긴다 (D066) */
+  const [gone, setGone] = useState<Set<string>>(new Set());
+
+  // 옮기기가 실패하면 숨긴 줄을 되살린다
+  useEffect(() => {
+    const onFail = (e: Event) => setGone((g) => { const n = new Set(g); n.delete((e as CustomEvent<string>).detail); return n; });
+    window.addEventListener(MOVE_FAILED, onFail);
+    return () => window.removeEventListener(MOVE_FAILED, onFail);
+  }, []);
 
   // 메뉴 바깥을 누르거나 Esc 를 누르면 닫는다
   useEffect(() => {
@@ -61,9 +71,25 @@ export function NoteList({ records, empty, userName, projects, openId }: Props) 
 
   return (
     <div style={{ marginTop: 12 }}>
-      {records.map((r) => {
+      {records.filter((r) => !gone.has(r.id)).map((r) => {
         return (
-        <div className="note" key={r.id}>
+        <div
+          className={"note" + (canMove ? " draggable" : "")}
+          key={r.id}
+          draggable={canMove}
+          title={canMove ? "끌어서 왼쪽 프로젝트에 놓으면 옮겨져요" : undefined}
+          onDragStart={(e) => {
+            const note: DraggedNote = { id: r.id, title: r.title, projectId: r.project_id };
+            e.dataTransfer.setData(NOTE_MIME, JSON.stringify(note));
+            e.dataTransfer.effectAllowed = "move";
+            document.body.classList.add(DRAGGING_CLASS);
+            setMenu(null);
+          }}
+          onDragEnd={(e) => {
+            document.body.classList.remove(DRAGGING_CLASS);
+            if (e.dataTransfer.dropEffect === "move") setGone((g) => new Set(g).add(r.id));
+          }}
+        >
           <div className="ico"><Icon name={kindIcon(r.kind)} /></div>
           <button type="button" className="nm note-open" onClick={() => setViewId(r.id)} aria-label={`${r.title} 내용 보기`}>
             <b>

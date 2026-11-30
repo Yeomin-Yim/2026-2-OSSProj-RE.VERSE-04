@@ -4,7 +4,9 @@
 //   왼쪽: 프로젝트 목록 · 가운데: 선택한 프로젝트의 탭 · 오른쪽: 마스코트 제안 + 포트폴리오에 필요한 것
 //   가운데는 D040 이전 탭 화면으로 되돌림 (D056, 사람 지시). 오른쪽 마스코트는 유지
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { moveRecord } from "@/app/(app)/projects/actions";
+import { useToast } from "@/components/ui/Toast";
 import { noteDate } from "@/components/explore/NoteDock";
 import type { GraphNote } from "@/lib/server/student/notes";
 import Link, { useLinkStatus } from "next/link";
@@ -14,6 +16,7 @@ import { NoteList } from "./NoteList";
 import { OverviewTab } from "./OverviewTab";
 import { ProjectModal } from "./ProjectModal";
 import { RightPanel } from "./RightPanel";
+import { MOVE_FAILED, NOTE_MIME, type DraggedNote } from "./dragNote";
 import { STATUS_LABEL, ym } from "./format";
 import { orderProjects } from "@/lib/core/projects/order";
 import type { AiOverview, Checks, Guide, Overview, ProjectRow, RecordView, TabKey, TagInfo } from "./types";
@@ -49,8 +52,43 @@ export function ProjectsView(props: Props) {
     setSwitching(p);
   };
   const selId = switching?.id ?? props.project.id;
+
+  // 자료를 끌어 프로젝트 위에 놓으면 그 프로젝트로 옮긴다 (D066). 지금 프로젝트에는 놓을 수 없다
+  const toast = useToast();
+  const [, startMove] = useTransition();
+  const [dropId, setDropId] = useState<string | null>(null);
+  const drop = (p: ProjectRow) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (p.id === props.project.id || !e.dataTransfer.types.includes(NOTE_MIME)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dropId !== p.id) setDropId(p.id);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropId((d) => (d === p.id ? null : d));
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setDropId(null);
+      const raw = e.dataTransfer.getData(NOTE_MIME);
+      if (!raw || p.id === props.project.id) return;
+      const note = JSON.parse(raw) as DraggedNote;
+      startMove(async () => {
+        const fail = () => window.dispatchEvent(new CustomEvent(MOVE_FAILED, { detail: note.id }));
+        try {
+          const r = await moveRecord(note.id, p.id);
+          if (r.ok) toast(`'${note.title}'을(를) ${p.title}(으)로 옮겼어요`);
+          else { fail(); toast(r.message); }
+        } catch {
+          fail();
+          toast("옮기지 못했어요. 잠시 후 다시 시도해 주세요.");
+        }
+      });
+    },
+  });
+  const dropClass = (p: ProjectRow) => (p.id === props.project.id ? "" : " drop-ok") + (dropId === p.id ? " drop-on" : "");
   const item = (p: ProjectRow) => (
-    <Link key={p.id} href={`/projects/${p.id}`} onClick={go(p)} className={"proj-item" + (p.id === selId ? " sel" : "")}>
+    <Link key={p.id} href={`/projects/${p.id}`} onClick={go(p)} {...drop(p)} className={"proj-item" + (p.id === selId ? " sel" : "") + dropClass(p)}>
       <ProjItemBody p={p} />
     </Link>
   );
@@ -93,7 +131,7 @@ export function ProjectsView(props: Props) {
               </button>
               {showOther ? groups.other.map(item) : (
                 <div className="proj-group-chips">
-                  {groups.other.map((p) => <Link key={p.id} href={`/projects/${p.id}`} onClick={go(p)} className="imp-chip subj">{p.title}</Link>)}
+                  {groups.other.map((p) => <Link key={p.id} href={`/projects/${p.id}`} onClick={go(p)} {...drop(p)} className={"imp-chip subj" + dropClass(p)}>{p.title}</Link>)}
                 </div>
               )}
             </>
