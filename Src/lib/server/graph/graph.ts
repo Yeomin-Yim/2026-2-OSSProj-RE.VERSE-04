@@ -5,19 +5,27 @@ import { listRecords, toProjectTags } from "../projects";
 import { keywordCategories, matching, tagGroup } from "../keywords/meta";
 
 /** 프로젝트 연결선을 다시 계산해 analysis_runs 에 새 줄로 남긴다. 기록이나 태그가 바뀔 때 부른다. */
-export async function recomputeGraph(db: Db) {
+/** lockToken: 0015 의 키워드 실행 토큰. 있으면 같은 토큰을 가진 실행만 저장(kw_commit_graph) — 시간이 지난 옛 실행이 최신 연결선을 덮지 못하게 (D059) */
+export async function recomputeGraph(db: Db, lockToken?: string) {
   const [{ dict }, records, cats] = await Promise.all([loadDictionary(db), listRecords(db), keywordCategories(db)]);
   // 키워드가 있는 프로젝트는 키워드 + 공통 축으로, 없으면 규칙 태그로 (RECORD_MATCHING)
   const projects = forGraph(toProjectTags(records), matching());
   const relations = withoutSubjectPairs(computeRelations(projects, (code) => tagGroup(code, dict, cats), linkRarity), await subjectIds(db));
 
-  const { error } = await db.from("analysis_runs").insert({
-    purpose: "graph",
-    input_refs: records.map((r) => r.version_id).filter(Boolean),
-    rule_version: dict.version,
-    threshold: THRESHOLD,
-    relations,
-  });
+  const { error } = lockToken
+    ? await db.rpc("kw_commit_graph", {
+        p_lock_token: lockToken,
+        // DB 와 같은 순서(uuid 바이트 순 = 소문자 16진 문자열의 코드 단위 순)로 정렬해야 비교가 맞는다
+        p_expected: records.map((r) => ({ id: r.id, version_id: r.version_id })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+        p_relations: relations, p_threshold: THRESHOLD, p_rule_version: dict.version,
+      })
+    : await db.from("analysis_runs").insert({
+        purpose: "graph",
+        input_refs: records.map((r) => r.version_id).filter(Boolean),
+        rule_version: dict.version,
+        threshold: THRESHOLD,
+        relations,
+      });
   if (error) throw new Error(error.message);
   return relations;
 }

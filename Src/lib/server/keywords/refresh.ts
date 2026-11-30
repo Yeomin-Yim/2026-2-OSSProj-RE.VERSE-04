@@ -1,7 +1,7 @@
 // 기록이 바뀐 프로젝트만 키워드 파이프라인을 다시 돌리고, 결과를 기록 태그(experiences, source=ai)로 저장한다.
 // 저장 응답을 보낸 뒤(after) 실행된다. 실패해도 기록 저장에는 영향이 없고, 규칙 태그로 계속 동작한다.
 
-import { isSubjectProject, matchingMode, PARAMS, PIPELINE_VERSION, isKeywordCode, keywordFingerprint, needsKeywordRefresh, type Tag } from "@/lib/core/index.ts";
+import { isSubjectProject, matchingMode, PARAMS, PIPELINE_VERSION, isKeywordCode, keywordFingerprint, needsKeywordRefresh, projectSnapshot, type Tag } from "@/lib/core/index.ts";
 import { loadDictionary } from "../dictionary";
 import { loadAxisVectors, ruleAxisHints } from "./axes";
 import type { Db } from "../auth";
@@ -10,16 +10,28 @@ import { EMBED_DIMENSIONS, EMBED_MODEL, MODEL, embedTexts } from "../openai";
 import { listProjects, listRecords, type RecordView } from "../projects";
 import { JUDGE_VERSION, judgeWithOpenAI } from "./judge";
 import { runKeywordPipeline, type Deps } from "./pipeline";
-import { supabaseKeywordStore, touchKeywords } from "./store";
+import { compact, supabaseKeywordStore, touchKeywords } from "./store";
 
 /** 한 번에 다시 계산할 최대 프로젝트 수 (나머지는 다음 저장 때). 서버 함수 시간 제한 대비 */
 const MAX_PROJECTS_PER_RUN = 4;
 
-export async function keywordDeps(db: Db): Promise<Deps> {
+// ───── 마이그레이션 0015(안전장치) 감지 (D059)
+//   있으면: 실행별 잠금 토큰 · 한 번에 저장(kw_commit_project) · 문맥 판정 캐시 · 실패 상태 칸
+//   없으면: D057 방식(ui_state 시각 잠금 · 'fail:' 지문 · 저장 직전 버전 확인 · 문맥 재판정 끔)
+//   배포와 SQL 적용 순서가 엇갈려도 깨지지 않게, 없다고 나오면 5분 뒤에 다시 확인한다
+let safety: { ok: boolean; at: number } = { ok: false, at: 0 };
+export async function hasKeywordSafety(db: Db): Promise<boolean> {
+  if (safety.ok || Date.now() - safety.at < 5 * 60_000) return safety.ok;
+  const { error } = await db.from("keyword_context_decisions").select("context_key").limit(1);
+  safety = { ok: !error, at: Date.now() };
+  return safety.ok;
+}
+
+export async function keywordDeps(db: Db, safe = false): Promise<Deps> {
   const { dict } = await loadDictionary(db);
   return {
     axisHints: ruleAxisHints(dict),
-    store: supabaseKeywordStore(db),
+    store: supabaseKeywordStore(db, { contextCache: safe }),
     embed: embedTexts,
     judge: judgeWithOpenAI,
     modelId: MODEL,
@@ -40,23 +52,35 @@ const MAX_FAILS = 3;
 const keywordsOn = () => !!process.env.OPENAI_API_KEY && matchingMode(process.env.RECORD_MATCHING) !== "rules";
 
 /** 기록이 바뀌었는데 키워드를 아직 다시 정리하지 않은 프로젝트들 */
+/** keyword_runs 를 최신순으로: 0015 가 있으면 status 칸, 없으면 'fail:' 지문으로 성공·실패를 가린다 */
+async function recentRuns(db: Db, limit: number): Promise<{ project_id: string | null; print: string; ok: boolean }[]> {
+  const safe = await hasKeywordSafety(db);
+  const { data, error } = safe
+    ? await db.from("keyword_runs").select("project_id, fingerprint, status").order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit)
+    : await db.from("keyword_runs").select("project_id, fingerprint").order("created_at", { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  return (data as { project_id: string | null; fingerprint: string; status?: string }[]).map((r) => {
+    const legacyFail = r.fingerprint.startsWith(FAIL);
+    return { project_id: r.project_id, print: legacyFail ? r.fingerprint.slice(FAIL.length) : r.fingerprint, ok: safe ? r.status === "success" && !legacyFail : !legacyFail };
+  });
+}
+
 async function pendingProjects(db: Db, projects?: Awaited<ReturnType<typeof listProjects>>, records?: RecordView[]) {
   const [ps, rs, runs, dictionary] = await Promise.all([
     projects ?? listProjects(db),
     records ?? listRecords(db),
-    db.from("keyword_runs").select("project_id, fingerprint, created_at").order("created_at", { ascending: false }).limit(1000),
+    recentRuns(db, 1000),
     loadDictionary(db),
   ]);
-  if (runs.error) throw new Error(runs.error.message);
   // 프로젝트마다: 가장 최근 성공 지문, 그 뒤로 쌓인 실패(지문별 횟수). 예전 성공(A→B→A 의 첫 A)은 보지 않는다
   const lastPrint = new Map<string, string>();
   const failures = new Map<string, number>();
-  for (const r of runs.data) {
+  for (const r of runs) {
     if (!r.project_id || lastPrint.has(r.project_id)) continue;
-    if (r.fingerprint.startsWith(FAIL)) {
-      const key = `${r.project_id}:${r.fingerprint.slice(FAIL.length)}`;
+    if (!r.ok) {
+      const key = `${r.project_id}:${r.print}`;
       failures.set(key, (failures.get(key) ?? 0) + 1);
-    } else lastPrint.set(r.project_id, r.fingerprint);
+    } else lastPrint.set(r.project_id, r.print);
   }
   return ps
     .map((p) => ({ project: p, records: rs.filter((r) => r.project_id === p.id) }))
@@ -75,27 +99,33 @@ export async function keywordBacklog(db: Db, projects?: Awaited<ReturnType<typeo
 
 /** 가장 최근 실행이 실패로 끝난 프로젝트 수 (그래프 화면 안내용) */
 export async function keywordFailureCount(db: Db): Promise<number> {
-  const { data, error } = await db.from("keyword_runs").select("project_id, fingerprint").order("created_at", { ascending: false }).limit(500);
-  if (error) return 0;
-  const latest = new Map<string, string>();
-  for (const r of data) if (r.project_id && !latest.has(r.project_id)) latest.set(r.project_id, r.fingerprint);
-  return [...latest.values()].filter((f) => f.startsWith(FAIL)).length;
+  const runs = await recentRuns(db, 500).catch(() => []);
+  const latest = new Map<string, boolean>();
+  for (const r of runs) if (r.project_id && !latest.has(r.project_id)) latest.set(r.project_id, r.ok);
+  return [...latest.values()].filter((ok) => !ok).length;
 }
 
-export async function refreshKeywords(db: Db): Promise<{ processed: number; skipped: number }> {
+/** lockToken: 0015 의 실행 토큰. 있으면 한 번에 저장(kw_commit_project) 경로, 없으면 D057 경로 */
+export async function refreshKeywords(db: Db, lockToken: string | null = null): Promise<{ processed: number; skipped: number }> {
   if (!keywordsOn()) return { processed: 0, skipped: 0 };
   const changed = await pendingProjects(db);
 
-  const deps = await keywordDeps(db);
+  const deps = await keywordDeps(db, !!lockToken);
   let firstError: unknown = null;
   for (const x of changed.slice(0, MAX_PROJECTS_PER_RUN)) {
     try {
-      await refreshProject(db, deps, x.project, x.records, x.print);
+      if (lockToken) await refreshProjectSafe(db, deps, x.project, x.records, x.print, lockToken);
+      else await refreshProject(db, deps, x.project, x.records, x.print);
     } catch (e) {
       // 결과를 버리고 직전 태그를 그대로 둔다. 같은 지문은 MAX_FAILS 번까지만 다시 시도 (D057)
       const message = e instanceof Error ? e.message : String(e);
       const stage = /AI 판정|AI 검증/.test(message) ? "judge" : /임베딩/.test(message) ? "embedding" : "refresh";
-      const { error } = await db.from("keyword_runs").insert({
+      if (/stale keyword snapshot/.test(message)) { console.info(`키워드 정리 (${x.project.title}): 도중에 기록이 바뀌어 저장하지 않음`); continue; }
+      const { error } = lockToken ? await db.rpc("kw_log_failure", { p_lock_token: lockToken, p_run: {
+        project_id: x.project.id, fingerprint: x.print, pipeline_version: `${PIPELINE_VERSION}/${JUDGE_VERSION}`,
+        params: PARAMS, stats: {}, status: "failed", stage, embedding_model: EMBED_MODEL, embedding_dimensions: EMBED_DIMENSIONS,
+        problems: [message.slice(0, 300)],
+      } }) : await db.from("keyword_runs").insert({
         project_id: x.project.id,
         fingerprint: FAIL + x.print,
         pipeline_version: `${PIPELINE_VERSION}/${JUDGE_VERSION}`,
@@ -111,6 +141,57 @@ export async function refreshKeywords(db: Db): Promise<{ processed: number; skip
   return { processed: Math.min(changed.length, MAX_PROJECTS_PER_RUN), skipped: Math.max(0, changed.length - MAX_PROJECTS_PER_RUN) };
 }
 
+/** 0015 경로: 학습할 사전 항목을 모아 두었다가, 스냅샷 확인·AI 태그 교체·학습·성공 기록을 DB 한 트랜잭션으로 (D059) */
+async function refreshProjectSafe(
+  db: Db,
+  deps: Deps,
+  project: { id: string; title: string; topic: string | null },
+  records: RecordView[],
+  print: string,
+  lockToken: string,
+) {
+  const before = new Set(records.flatMap((r) => r.tags).filter((t) => isKeywordCode(t.code)).map((t) => t.code));
+  type Learn = Parameters<Deps["store"]["learn"]>;
+  let pending: { created: Learn[0]; aliases: Learn[1]; axes_for: NonNullable<Learn[2]>; contexts: NonNullable<Learn[3]> } = { created: [], aliases: [], axes_for: [], contexts: [] };
+  const staged: Deps = { ...deps, store: { ...deps.store, async learn(created, aliases, axesFor = [], contexts = []) {
+    pending = { created, aliases, axes_for: axesFor, contexts };
+    return new Map();
+  } } };
+  const result = await runKeywordPipeline(
+    { mode: "student", title: project.title, topic: project.topic,
+      recordTitles: records.map((r) => ({ title: r.title, sids: r.sentences.map((s) => s.sid) })),
+      sentences: records.flatMap((r) => r.sentences) },
+    staged,
+  );
+
+  const bySid = new Map<string, string>();
+  for (const r of records) if (r.version_id) for (const s of r.sentences) bySid.set(s.sid, r.version_id);
+  const perVersion = new Map<string, Tag[]>();
+  for (const t of result.tags) {
+    const v = bySid.get(t.sid);
+    if (v) perVersion.set(v, [...(perVersion.get(v) ?? []), t]);
+  }
+  const { data: learned, error } = await db.rpc("kw_commit_project", {
+    p_project_id: project.id, p_fingerprint: print, p_expected: projectSnapshot(project, records), p_lock_token: lockToken,
+    p_rows: [...perVersion].map(([record_version_id, tags]) => ({ record_version_id, tags })),
+    p_learn: { ...pending, created: pending.created.map((k) => ({ canonical: k.canonical, category: k.category, embedding: compact(k.vector), origin: k.origin, axes: k.axes })) },
+    p_run: { pipeline_version: `${PIPELINE_VERSION}/${JUDGE_VERSION}`, params: PARAMS, stats: result.stats,
+      model: result.usage?.model ?? null, input_tokens: result.usage?.input_tokens ?? null, output_tokens: result.usage?.output_tokens ?? null,
+      problems: result.problems.slice(0, 50), embedding_model: EMBED_MODEL, embedding_dimensions: EMBED_DIMENSIONS },
+  });
+  if (error) throw new Error(error.message.includes("stale keyword snapshot") ? "stale keyword snapshot" : "키워드 결과 저장 실패: " + error.message);
+  if (learned == null) return; // 같은 지문을 다른 실행이 먼저 확정했다
+  const ids = new Map(((learned ?? []) as { canonical: string; id: number }[]).map((r) => [r.canonical, r.id]));
+  const newIds = result.keywords.filter((k) => !before.has(k.code)).map((k) => k.keyword_id ?? ids.get(k.canonical)).filter((id): id is number => id != null);
+  if (newIds.length) {
+    const { error: touchError } = await db.rpc("kw_touch_if_owner", { p_lock_token: lockToken, p_ids: newIds });
+    if (touchError) console.error("키워드 사용 수 갱신 실패:", touchError.message);
+  }
+  if (result.problems.length) console.warn(`키워드 정리 바로잡음 (${project.title}):`, result.problems);
+  console.info(`키워드 정리 (${project.title}):`, result.stats, result.usage);
+}
+
+/** D057 경로 (0015 없을 때) */
 async function refreshProject(
   db: Db,
   deps: Deps,
@@ -186,6 +267,7 @@ export async function afterRecordsChanged(db: Db, userId?: string) {
   // 같은 학생의 정리가 이미 돌고 있으면 건너뛴다 (AI 를 같은 프로젝트에 두 번 부르지 않게)
   //   같은 서버 안: running · 서버가 여러 대(서버리스): profiles.ui_state.kw_lock 시각 (90초 지나면 풀린 것으로 본다)
   if (userId && running.has(userId)) return;
+  if (await hasKeywordSafety(db)) return afterRecordsChangedSafe(db, userId);
   if (userId && !(await takeLock(db, userId))) return;
   if (userId) running.add(userId);
   let failed = false;
@@ -227,3 +309,19 @@ async function releaseLock(db: Db, userId: string) {
   await db.from("profiles").update({ ui_state: rest }).eq("id", userId);
 }
 
+/** 0015 경로: 실행별 토큰으로 잠그고, 연결선도 같은 토큰으로만 저장한다. 실패면 15분 보류 (D059) */
+async function afterRecordsChangedSafe(db: Db, userId?: string) {
+  const { data: token, error } = await db.rpc("kw_take_lock");
+  if (error) { console.error("키워드 잠금 실패:", error.message); return; }
+  if (typeof token !== "string") return; // 다른 실행이 돌고 있다
+  if (userId) running.add(userId);
+  let failed = false;
+  try {
+    await refreshKeywords(db, token).catch((e) => { failed = true; console.error("키워드 갱신 실패:", e); });
+    await recomputeGraph(db, token).catch((e) => console.error("연결선 재계산 실패:", e));
+  } finally {
+    if (userId) running.delete(userId);
+    const { error: finishError } = await db.rpc("kw_finish_lock", { p_token: token, p_hold_ms: failed ? FAIL_HOLD_MS : 0 });
+    if (finishError) console.error("키워드 잠금 해제 실패:", finishError.message);
+  }
+}

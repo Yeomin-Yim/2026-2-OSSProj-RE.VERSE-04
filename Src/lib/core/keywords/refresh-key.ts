@@ -4,7 +4,8 @@ export type RefreshRecord = { id: string; title: string; version_id: string | nu
 
 export function projectSnapshot(project: { title: string; topic: string | null }, records: RefreshRecord[]) {
   return { title: project.title, topic: project.topic,
-    records: records.map((r) => ({ id: r.id, title: r.title, version_id: r.version_id })).sort((a, b) => a.id.localeCompare(b.id)) };
+    records: records.map((r) => ({ id: r.id, title: r.title, version_id: r.version_id })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) };
+  // ↑ localeCompare 대신 코드 단위 비교: DB(kw_commit_project)는 uuid 를 바이트 순으로 정렬해 jsonb 를 비교한다 (D059)
 }
 
 export function keywordFingerprint(project: { title: string; topic: string | null }, records: RefreshRecord[], versions: string[]): string {

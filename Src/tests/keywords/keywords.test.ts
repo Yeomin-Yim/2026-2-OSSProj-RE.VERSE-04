@@ -653,3 +653,10 @@ test("문맥 판정 캐시가 없으면 예전 불용어 판정을 그대로 쓰
   await runKeywordPipeline(input, d);
   assert.ok(!calls.some((c) => c.items.some((i) => i.text === "사회")), "캐시 없이 같은 말을 실행마다 다시 묻지 않는다");
 });
+
+test("스냅샷의 기록 순서는 DB(uuid 바이트 순)와 같은 코드 단위 순서 (D059)", async () => {
+  const { projectSnapshot } = await import("../../lib/core/keywords/refresh-key.ts");
+  const ids = ["b0000000-0000-4000-8000-000000000000", "0a000000-0000-4000-8000-000000000000", "a9000000-0000-4000-8000-000000000000"];
+  const snap = projectSnapshot({ title: "t", topic: null }, ids.map((id) => ({ id, title: id, version_id: null, sentences: [] })));
+  assert.deepEqual(snap.records.map((r) => r.id), [...ids].sort());
+});
