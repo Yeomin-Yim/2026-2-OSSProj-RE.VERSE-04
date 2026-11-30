@@ -1319,3 +1319,32 @@ html{scrollbar-gutter:stable}
 @media (prefers-reduced-motion: reduce){.todo-box,.todo-box svg,.todo-bar i{transition:none}}
 /* 오른쪽 마스코트 칸 안에서는 상자 없이 (D075 와 함께) */
 .ptodo .todo{padding:0}
+
+/* ───────── 개요: 읽는 화면 (D078) ───────── */
+.ov-doc{display:flex;flex-direction:column}
+.ov-field{padding:14px 0;border-top:1px solid var(--line)}
+.ov-field:first-child{border-top:0;padding-top:4px}
+.ov-field-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;min-height:22px}
+.ov-label{font-size:12px;font-weight:700;color:var(--sub);letter-spacing:.02em}
+.ov-meta{display:inline-flex;align-items:center;gap:4px}
+.ov-kept{font-size:11px;font-weight:600;color:var(--hint)}
+.ov-sug,.ov-ev{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:0;border-radius:6px;background:none;font:inherit;font-size:11px;font-weight:700;cursor:pointer;transition:background .12s,color .12s}
+.ov-sug{color:var(--primary);background:var(--lav)}
+.ov-sug::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--primary)}
+.ov-sug:hover{background:#DCE6F8}
+.ov-ev{color:var(--sub)}
+.ov-ev:hover,.ov-ev[aria-expanded=true]{background:#F2F5FA;color:var(--text)}
+.ov-text{position:relative;display:block;width:100%;margin:0 -8px;padding:6px 30px 6px 8px;border:0;border-radius:8px;background:none;font:inherit;font-size:13.5px;line-height:1.75;color:var(--text);text-align:left;white-space:pre-wrap;word-break:keep-all;cursor:text;transition:background .12s;box-sizing:content-box;max-width:100%}
+.ov-text:hover{background:#F7F9FD}
+.ov-text.empty{color:var(--hint);font-size:12.5px}
+.ov-text.changed{background:#FFFBEB;box-shadow:inset 2px 0 0 #F59E0B}
+.ov-pen{position:absolute;right:8px;top:8px;color:var(--hint);opacity:0;transition:opacity .12s}
+.ov-pen .i{width:14px;height:14px}
+.ov-text:hover .ov-pen,.ov-text:focus-visible .ov-pen{opacity:1}
+.ov-input{display:block;width:100%;padding:8px 10px;border:1px solid var(--primary);border-radius:8px;font:inherit;font-size:13.5px;line-height:1.75;color:var(--text);box-shadow:0 0 0 3px rgba(44,108,203,.12);outline:none;resize:vertical}
+.ov-panel{margin-top:8px;padding:10px 12px;border-radius:10px;background:#F7F9FD;border:1px solid #E3EAF6;animation:popin .14s ease-out}
+.ov-sug-row{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding-bottom:10px;margin-bottom:8px;border-bottom:1px dashed #D8E1F0}
+.ov-sug-row p{margin:0;font-size:13px;line-height:1.7;color:var(--text)}
+.ov-sug-btns{flex:none}
+.ov-panel .sent-list{margin:0}
+.ov-panel .sid{width:auto;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

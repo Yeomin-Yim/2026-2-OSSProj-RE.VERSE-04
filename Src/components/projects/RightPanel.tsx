@@ -282,7 +282,7 @@ export function RightPanel(props: Props) {
 
       {/* 이 프로젝트에서 해야 할 일 — 개요 탭에서 옮겨 옴. 어느 탭에서든 보인다 (D075) */}
       <div className="ptodo">
-        <TodoList todoKey={"project:" + project.id} title="할 일" />
+        <TodoList todoKey={"project:" + project.id} title="할 일 체크리스트" />
       </div>
 
       {/* 이 프로젝트 기록에서 잡힌 태그. 빼고 넣을 수 있고, 고치면 마스코트가 말한다 (D070 · D072) */}

@@ -7,6 +7,8 @@ import { useAction } from "@/components/ui/Toast";
 import type { AiOverview, Overview, RecordView } from "./types";
 import { isStudentFieldSid } from "@/lib/core/projects/studentFacts";
 
+const same = (s: string) => s.normalize("NFC").replace(/[\s.,·!?~'"“”‘’()\-]/g, "");
+
 const FIELDS: [keyof Overview, string][] = [
   ["role", "역할"], ["activity", "활동"], ["problem", "문제"],
   ["process", "과정"], ["result", "결과"], ["reflection", "회고"],
@@ -34,6 +36,8 @@ export function OverviewTab({ projectId, overview, ai, records }: {
   const dirty = FIELDS.some(([key]) => draft[key] !== overview[key]);
   // 학생이 아직 저장하지 않아 AI 글이 그대로 보이는 상태: 고치지 않아도 "확인하고 저장"할 수 있다
   const unconfirmed = !!ai && FIELDS.every(([key]) => overview[key] === (ai[key]?.text ?? ""));
+  const [editKey, setEditKey] = useState<keyof Overview | null>(null);
+  const [openKey, setOpenKey] = useState<keyof Overview | null>(null);
   const set = (key: keyof Overview, value: string) => setDraft((d) => ({ ...d, [key]: value }));
 
   const doSave = () => { if ((dirty || unconfirmed) && !save.pending) save.run(() => saveOverview(projectId, draft)); };
@@ -72,66 +76,91 @@ export function OverviewTab({ projectId, overview, ai, records }: {
         AI가 기록 문장을 근거로 정리해요. <b className="ov-carry">내가 고쳐 저장한 글과 프로젝트 태그는 다음 정리에도 이어져요.</b> 기록에 없는 내용은 비워 둬요.
       </p>
 
-      {FIELDS.map(([key, label]) => {
-        const sug = ai?.[key];
-        return (
-          <div className="form-block" key={key}>
-            <label>{label}</label>
-            {key === "activity" ? (
-              <input value={draft[key]} onChange={(e) => set(key, e.target.value)} placeholder="예: 인터뷰 / 지도 제작" />
-            ) : (
-              <textarea
-                rows={2}
-                value={draft[key]}
-                onChange={(e) => set(key, e.target.value)}
-                placeholder="기록에서 확인된 내용이 없어요. 직접 적어도 돼요."
-              />
-            )}
-            {sug?.text && (
-              <div className="ai-pick">
-                {/* AI 가 학생 글을 그대로 이어받았으면 따로 고를 게 없다: 이어받았다는 것만 알린다 (D073) */}
-                {sug.text === draft[key] && sug.sids.some(isStudentFieldSid) && (
-                  <div className="ai-pick-row ai-kept">
-                    <span><span className="badge-mine">내 글을 이어받았어요</span> 다시 정리해도 내가 쓴 내용이 그대로 유지돼요.</span>
-                  </div>
-                )}
-                {sug.text !== draft[key] && (
-                  <div className="ai-pick-row">
-                    <span>
-                      <span className="badge-ai">AI 정리</span>
-                      {/* 학생이 쓴 글을 바탕으로 다듬었으면 그렇다고 알려 준다 (D073) */}
-                      {sug.sids.some(isStudentFieldSid) && <span className="badge-mine">내 글을 바탕으로</span>}{" "}
-                      {sug.text}
-                    </span>
-                    <button className="btn sm" onClick={() => set(key, sug.text)}>이 글 쓰기</button>
-                  </div>
-                )}
-                <details>
-                  <summary>근거 {sug.sids.length}개</summary>
-                  <ul className="sent-list">
-                    {sug.sids.map((sid) => (
-                      <li key={sid}>
-                        {isStudentFieldSid(sid) ? (
-                          <>
-                            <span className="sid sid-mine">내가 쓴 개요</span>
-                            <span>{overview[key] || "(지금은 지운 글이에요)"}</span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="sid">{sid}</span>
-                            <span>{sentence.get(sid)?.text ?? "(지금은 바뀌었거나 지워진 문장이에요)"}</span>
-                          </>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
+      {/* 평소엔 항목 이름 + 글만 — 문서처럼 읽힌다. AI 제안·근거는 작은 표시, 누르면 그 항목 아래에만 펼침 (D078) */}
+      <div className="ov-doc">
+        {FIELDS.map(([key, label]) => {
+          const sug = ai?.[key];
+          // 띄어쓰기·문장부호만 다른 건 같은 글로 본다 (쉼표 하나 차이로 'AI 제안'이 뜨지 않게)
+          const differs = !!sug?.text && same(sug.text) !== same(draft[key]);
+          const kept = !!sug?.text && !differs && sug.sids.some(isStudentFieldSid);
+          const open = openKey === key;
+          return (
+            <section className={"ov-field" + (editKey === key ? " editing" : "") + (open ? " open" : "")} key={key}>
+              <div className="ov-field-head">
+                <span className="ov-label">{label}</span>
+                <span className="ov-meta">
+                  {kept && <span className="ov-kept" title="AI로 다시 정리해도 내가 쓴 내용이 그대로 유지돼요">✓ 내 글 유지</span>}
+                  {differs && (
+                    <button type="button" className="ov-sug" aria-expanded={open} onClick={() => setOpenKey(open ? null : key)}>
+                      AI 제안{sug!.sids.some(isStudentFieldSid) ? " · 내 글 바탕" : ""}
+                    </button>
+                  )}
+                  {!!sug?.sids.length && (
+                    <button type="button" className="ov-ev" aria-expanded={open} onClick={() => setOpenKey(open ? null : key)}>
+                      근거 {sug!.sids.length}
+                    </button>
+                  )}
+                </span>
               </div>
-            )}
-          </div>
-        );
-      })}
 
+              {editKey === key ? (
+                key === "activity" ? (
+                  <input autoFocus className="ov-input" value={draft[key]} onChange={(e) => set(key, e.target.value)} onBlur={() => setEditKey(null)}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") setEditKey(null); }} placeholder="예: 인터뷰 / 지도 제작" />
+                ) : (
+                  <textarea
+                    autoFocus
+                    className="ov-input"
+                    rows={Math.max(2, Math.ceil(draft[key].length / 70))}
+                    value={draft[key]}
+                    onChange={(e) => set(key, e.target.value)}
+                    onBlur={() => setEditKey(null)}
+                    onKeyDown={(e) => { if (e.key === "Escape") setEditKey(null); }}
+                    placeholder="기록에서 확인된 내용이 없어요. 직접 적어도 돼요."
+                  />
+                )
+              ) : (
+                <button type="button" className={"ov-text" + (draft[key] ? "" : " empty") + (draft[key] !== overview[key] ? " changed" : "")} onClick={() => setEditKey(key)} title="눌러서 고치기">
+                  {draft[key] || "비어 있어요 · 눌러서 적기"}
+                  <span className="ov-pen" aria-hidden="true"><Icon name="rewrite" /></span>
+                </button>
+              )}
+
+              {open && sug && (
+                <div className="ov-panel">
+                  {differs && (
+                    <div className="ov-sug-row">
+                      <p>{sug.text}</p>
+                      <div className="ov-sug-btns">
+                        <button className="btn sm primary" onClick={() => { set(key, sug.text); setOpenKey(null); }}>이 글로 바꾸기</button>
+                      </div>
+                    </div>
+                  )}
+                  {!!sug.sids.length && (
+                    <ul className="sent-list">
+                      {sug.sids.map((sid) => (
+                        <li key={sid}>
+                          {isStudentFieldSid(sid) ? (
+                            <>
+                              <span className="sid sid-mine">내가 쓴 개요</span>
+                              <span>{overview[key] || "(지금은 지운 글이에요)"}</span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="sid">{sentence.get(sid)?.title ?? sid}</span>
+                              <span>{sentence.get(sid)?.text ?? "(지금은 바뀌었거나 지워진 문장이에요)"}</span>
+                            </>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
     </>
   );
 }
