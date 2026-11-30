@@ -44,7 +44,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
     const files = [...mine].reverse().map((r) => ({
       id: r.id, title: r.title, kind: r.kind, recorded_at: r.recorded_at, has_file: r.has_file, url: r.url, is_result: r.is_result,
     }));
-    return { ...p, checks: checkProject({ start_date: p.start_date, end_date: p.end_date, records: mine }), source, files };
+    return { ...p, checks: checkProject({ start_date: p.start_date, end_date: p.end_date, records: mine, overview: overviews[p.id] }), source, files };
   });
 
   const type = one(sp.type);

@@ -100,3 +100,13 @@ test("문장 → 글 왕복: 줄바꿈과 띄어쓰기를 살린다 (D053)", asy
   assert.equal(s[0].nl, undefined);
   assert.equal(s[2].nl, true);
 });
+
+test("기록 확인: 개요에 글이 있으면 역할·문제·과정·회고가 채워진다 (결과는 결과물 표시만) (D082)", () => {
+  const rec = { kind: "memo", is_result: false, has_file: false, url: null, answer_key: null, sentences: [{ text: "TF-IDF 로지스틱 회귀를 고정했다." }] };
+  const base = checkProject({ start_date: null, end_date: null, records: [rec] });
+  assert.equal(base.process, false);
+  const withOv = checkProject({ start_date: null, end_date: null, records: [rec], overview: { process: "모형을 적합하고 임계값을 골랐다.", role: " " } });
+  assert.equal(withOv.process, true);
+  assert.equal(withOv.role, false);
+  assert.equal(withOv.result, false);
+});

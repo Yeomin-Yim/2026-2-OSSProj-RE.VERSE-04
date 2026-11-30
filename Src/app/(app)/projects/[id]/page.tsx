@@ -40,7 +40,7 @@ export default async function ProjectPage({ params, searchParams }: {
   if (!project) notFound();
 
   // 기록 확인 7항목과 보완 제안은 저장하지 않고 그때그때 계산한다
-  const checks = checkProject({ start_date: project.start_date, end_date: project.end_date, records });
+  const checks = checkProject({ start_date: project.start_date, end_date: project.end_date, records, overview });
   const projectTags = [...groupByCode(records.flatMap((r) => r.tags))].map(([code, sids]) => ({
     code,
     count: sids.length,

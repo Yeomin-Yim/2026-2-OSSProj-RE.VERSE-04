@@ -39,19 +39,26 @@ export interface CheckInput {
     answer_key: string | null;
     sentences: Pick<Sentence, "text">[];
   }[];
+  /** 개요 글 (학생 저장 > 근거 검사를 통과한 AI). 글이 있는 칸은 채워진 것으로 본다 (D082) */
+  overview?: Partial<Record<"role" | "problem" | "process" | "reflection", string>>;
 }
 
-/** 7항목이 채워졌는지 계산한다. */
+/**
+ * 7항목이 채워졌는지 계산한다.
+ * 역할·문제·과정·회고 = 마스코트 칸 답변 · 개요 글 · 기록 문장의 정해진 말 중 하나 (D082)
+ * 결과 = 결과물로 표시한 자료 (D069) · 증빙 = 사진·파일·링크 · 기간 = 시작·끝 날짜
+ */
 export function checkProject(p: CheckInput): Record<CheckKey, boolean> {
   const texts = p.records.flatMap((r) => r.sentences.map((s) => s.text));
   const answered = new Set(p.records.map((r) => r.answer_key).filter(Boolean));
-  const has = (k: "role" | "problem" | "reflection") => answered.has(k) || texts.some((t) => KW[k].test(t));
+  const inOverview = (k: "role" | "problem" | "process" | "reflection") => !!p.overview?.[k]?.trim();
+  const has = (k: "role" | "problem" | "reflection") => answered.has(k) || inOverview(k) || texts.some((t) => KW[k].test(t));
   const processWords = new Set(texts.flatMap((t) => t.match(KW.process) ?? []));
   return {
     period: !!(p.start_date && p.end_date),
     role: has("role"),
     problem: has("problem"),
-    process: answered.has("process") || processWords.size >= 2,
+    process: answered.has("process") || inOverview("process") || processWords.size >= 2,
     // 결과 탭에 결과물로 표시된 자료가 있어야 채워진 것. 글에 '완성·발표'라는 말만 있는 건 아니다 (D069)
     result: p.records.some((r) => r.is_result),
     evidence: p.records.some((r) => r.has_file || !!r.url || r.kind === "photo"),
