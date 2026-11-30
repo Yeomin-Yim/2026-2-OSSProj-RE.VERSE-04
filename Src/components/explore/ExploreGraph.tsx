@@ -8,6 +8,7 @@
 // 예시 데이터는 시연 모드(?demo=1)에서만, 화면 위 띠로 구분해서 보여 준다.
 // 그림은 SVG (라이브러리 없음). 노트·스크랩·체크리스트·탐색 위치는 DB 에 저장한다 (시연 모드 제외).
 
+import { GraphHint, LockButton, pinchOf, useGraphControl, ZoomControls } from "@/components/graph/GraphControls";
 import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -98,6 +99,11 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   // ───── 화면 크기 · 확대
   const stage = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const control = useGraphControl();
+  const ctl = useRef(control);
+  useEffect(() => { ctl.current = control; });
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d: number; mx: number; my: number; view: View } | null>(null);
   const [size, setSize] = useState({ w: 900, h: 640 });
   const [view, setView] = useState<View>({ k: 1, x: 450, y: 260 });
   const [instant, setInstant] = useState(true);
@@ -263,8 +269,23 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     const s = rect ? size.w / rect.width : 1;
     return { dx: dx * s, dy: dy * s };
   };
+  /** 화면 좌표 → svg 좌표(viewBox 단위) */
+  const svgPoint = (e: { clientX: number; clientY: number }) => {
+    const el = svgRef.current, rect = el?.getBoundingClientRect();
+    // viewBox 폭을 직접 읽는다 (휠 처리기는 처음 한 번만 만들어서 size 상태가 옛값일 수 있다)
+    const s = el && rect?.width ? el.viewBox.baseVal.width / rect.width : 1;
+    return { x: (e.clientX - (rect?.left ?? 0)) * s, y: (e.clientY - (rect?.top ?? 0)) * s };
+  };
   function onPointerDown(e: React.PointerEvent<SVGSVGElement>) {
     if (e.button !== 0) return;
+    // 한 번 누르면 휠·두 손가락 확대가 켜진다 (D094)
+    control.activate();
+    pts.current.set(e.pointerId, svgPoint(e));
+    if (pts.current.size === 2) {
+      drag.current = null; setDragPos(null);
+      if (!control.locked) { setInstant(true); pinch.current = { ...pinchOf(pts.current), view }; }
+      return;
+    }
     const hit = (e.target as Element).closest<SVGGElement>("[data-node]");
     const node = hit ? byId.get(hit.dataset.node!) : undefined;
     if (hit && !(node && (node.kind === "note" || node.kind === "project"))) return; // 일반 노드는 click 으로
@@ -272,15 +293,25 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, node };
   }
   function onPointerMove(e: React.PointerEvent<SVGSVGElement>) {
+    if (pts.current.has(e.pointerId)) pts.current.set(e.pointerId, svgPoint(e));
+    const pz = pinch.current;
+    if (pz && pts.current.size === 2) {
+      const now = pinchOf(pts.current);
+      const k = Math.min(2.5, Math.max(0.35, pz.view.k * (now.d / pz.d)));
+      setView({ k, x: now.mx - ((pz.mx - pz.view.x) * k) / pz.view.k, y: now.my - ((pz.my - pz.view.y) * k) / pz.view.k });
+      return;
+    }
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     const { dx, dy } = toWorld(e.clientX - d.sx, e.clientY - d.sy);
     if (Math.abs(dx) + Math.abs(dy) > 4) { if (!d.moved) setInstant(true); d.moved = true; }
     if (!d.moved) return;
     if (d.node) setDragPos({ id: d.node.id, x: d.node.x + dx / view.k, y: d.node.y + dy / view.k });
-    else setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
+    else if (!control.locked) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy })); // 고정이면 화면은 그대로
   }
   function onPointerUp(e: React.PointerEvent<SVGSVGElement>) {
+    pts.current.delete(e.pointerId);
+    if (pinch.current && pts.current.size < 2) { pinch.current = null; setInstant(false); return; }
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
@@ -299,13 +330,22 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     }
     if (!d.moved && gsel) { setSel(null); setDock(null); } // 빈 곳을 누르면 선택 해제
   }
-  // 확대·축소는 아래 +/− 버튼으로만 (사람 요청: 휠·트랙패드로 확대되는 게 불편).
-  //   일반 휠·두 손가락 스크롤 → 막지 않는다 (페이지가 평소처럼 스크롤된다)
-  //   트랙패드 핀치(브라우저가 ctrl+휠로 보냄)·Safari 제스처 → 그래프 위에서는 막는다 (페이지 전체가 확대되지 않게)
+  // 휠 확대는 그래프를 한 번 누른 뒤에만 (D094 — 예전엔 휠 확대가 불편하다는 요청으로 버튼만 있었다).
+  //   꺼져 있을 때: 일반 휠·두 손가락 스크롤은 막지 않는다(페이지 스크롤) + 잠깐 안내
+  //   트랙패드 핀치(브라우저가 ctrl+휠로 보냄)·Safari 제스처 → 그래프 위에서는 늘 막는다 (페이지 전체가 확대되지 않게)
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
-    const onWheel = (e: WheelEvent) => { if (e.ctrlKey) e.preventDefault(); };
+    const onWheel = (e: WheelEvent) => {
+      if (!ctl.current.enabledRef.current) { if (e.ctrlKey) e.preventDefault(); ctl.current.nudge(); return; }
+      e.preventDefault();
+      const p = svgPoint(e);
+      setInstant(true);
+      setView((v) => {
+        const k = Math.min(2.5, Math.max(0.35, v.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016))));
+        return { k, x: p.x - ((p.x - v.x) * k) / v.k, y: p.y - ((p.y - v.y) * k) / v.k };
+      });
+    };
     const onGesture = (e: Event) => e.preventDefault();
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("gesturestart", onGesture);
@@ -315,8 +355,9 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
       el.removeEventListener("gesturestart", onGesture);
       el.removeEventListener("gesturechange", onGesture);
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- svgPoint 는 ref·크기만 읽는다
   function zoomBy(f: number) {
+    if (control.locked) return;
     setInstant(false);
     setView((v) => {
       const k = Math.min(2.5, Math.max(0.35, v.k * f)), cx = size.w / 2, cy = size.h / 2;
@@ -413,7 +454,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   return (
     <>
       <div className="workspace">
-        <section className="graph-shell" aria-label="진로 탐색 그래프">
+        <section ref={(el) => { control.shellRef.current = el; }} className={"graph-shell" + (control.active && !control.locked ? " g-on" : "")} aria-label="진로 탐색 그래프">
           <div className="graph-toolbar">
             <div className="crumbs">
               {!mode ? <span className="lm-crumb current">탐색 시작</span> : crumbs.map((n, i) => (
@@ -447,7 +488,8 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
           <div className="stage" ref={stage} style={revealing ? { pointerEvents: "none" } : undefined}>
             <svg ref={svgRef} className={styles.svg} viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="xMidYMid meet"
               role="group" aria-label="탐색 그래프" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-              onPointerCancel={() => { drag.current = null; setDragPos(null); }}>
+              onPointerCancel={(e) => { pts.current.delete(e.pointerId); pinch.current = null; drag.current = null; setDragPos(null); }}
+              style={{ touchAction: control.active && !control.locked ? "none" : "pan-x pan-y" }}>
               <g className={styles.world + (instant ? " " + styles.instant : "")} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
                 <g aria-hidden="true">
                   {STARS.links.map((l, i) => {
@@ -496,11 +538,9 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
             <span><i className="sq" />프로젝트</span>
             <span><i className="nt" />내 노트</span>
           </div>
-          <div className="zoom">
-            <button onClick={() => zoomBy(1.3)} aria-label="확대">+</button>
-            <button onClick={() => zoomBy(1 / 1.3)} aria-label="축소">−</button>
-            <button onClick={() => { setInstant(false); fit(); }} aria-label="전체 보기" title="전체 보기">⤢</button>
-          </div>
+          <LockButton c={control} />
+          <GraphHint c={control} />
+          <ZoomControls disabled={control.locked} onIn={() => zoomBy(1.3)} onOut={() => zoomBy(1 / 1.3)} onFit={() => { setInstant(false); fit(); }} />
         </section>
 
         <aside className="lm-panel" aria-live="polite">

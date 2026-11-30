@@ -1459,3 +1459,21 @@ html{scrollbar-gutter:stable}
 .gs-step:hover svg{transform:translateX(2px);color:var(--primary)}
 .gs-more{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
 .gs-more .desc{margin-bottom:10px!important}
+
+/* ───────── 그래프 조작: 켜짐 표시 · 자물쇠 · 안내 · 확대 버튼 (D094) ───────── */
+.lm .graph-shell{transition:box-shadow .2s ease}
+.lm .graph-shell.g-on{box-shadow:inset 0 0 0 2px rgba(44,108,203,.55)}
+.g-lock{position:absolute;top:14px;right:14px;z-index:6;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--hint);cursor:pointer;transition:color .15s,background .15s}
+.g-lock:hover{background:rgba(27,42,74,.06);color:var(--navy)}
+.g-lock.on{color:var(--primary)}
+.g-lock:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.og-shell .g-lock{color:rgba(220,221,222,.55)}
+.og-shell .g-lock:hover{background:rgba(255,255,255,.08);color:#fff}
+.og-shell .g-lock.on{color:#5B93E6}
+.g-hint{position:absolute;left:50%;bottom:22px;z-index:7;transform:translate(-50%,6px);padding:8px 14px;border-radius:99px;background:rgba(27,42,74,.86);color:#fff;font-size:12px;font-weight:600;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .2s,transform .2s}
+.g-hint.show{opacity:1;transform:translate(-50%,0)}
+.g-hint:empty{display:none}
+.lm .zoom button{display:grid;place-items:center}
+.lm .zoom button:disabled{opacity:.35;cursor:default}
+.lm .zoom button:disabled:hover{background:transparent}
+@media (prefers-reduced-motion: reduce){.g-hint{transition:none}}

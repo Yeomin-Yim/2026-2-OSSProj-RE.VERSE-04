@@ -7,6 +7,7 @@
 // 점 위치는 ref 에 두어 탭을 옮기거나 '약한 연결 보기'를 바꿔도 처음부터 다시 배치하지 않는다.
 
 import { useEffect, useImperativeHandle, useRef } from "react";
+import { pinchOf, type GraphControl } from "./GraphControls";
 
 export interface OGNode { id: string; label: string; weight: number; done: boolean }
 export interface OGLink { key: string; a: string; b: string; score: number; weak: boolean }
@@ -20,6 +21,8 @@ interface Props {
   onSelect: (s: OGSelection) => void;
   ref?: React.Ref<OGHandle>;
   ariaLabel: string;
+  /** 한 번 눌러야 휠·손가락 확대, 자물쇠면 고정 (D094) */
+  control: GraphControl;
 }
 
 type SimNode = OGNode & { deg: number; x: number; y: number; vx: number; vy: number; r: number; fx: number | null; fy: number | null };
@@ -39,7 +42,7 @@ const MIN_K = 0.25, MAX_K = 4;
 const radius = (w: number) => 3.2 + Math.sqrt(w) * 1.25;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel }: Props) {
+export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel, control }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   // 그리기에 쓰는 것은 모두 ref (리액트 다시 그리기와 무관하게 매 프레임 읽는다)
@@ -64,7 +67,10 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
     touched: false,
   });
   const onSelectRef = useRef(onSelect);
-  useEffect(() => { onSelectRef.current = onSelect; });
+  const ctl = useRef(control);
+  useEffect(() => { onSelectRef.current = onSelect; ctl.current = control; });
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d: number; mx: number; my: number; view: View } | null>(null);
 
   // ───── 데이터 → 시뮬레이션 (이미 있는 점은 자리를 지킨다)
   useEffect(() => {
@@ -96,6 +102,7 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
   useImperativeHandle(ref, () => ({
     zoomBy(f) {
       const s = st.current;
+      if (ctl.current.lockedRef.current) return;
       s.touched = true;
       const k = clamp(s.target.k * f, MIN_K, MAX_K);
       s.target = { k, x: s.target.x * (k / s.target.k), y: s.target.y * (k / s.target.k) };
@@ -297,6 +304,8 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
     });
     ro.observe(el);
     const onWheel = (e: WheelEvent) => {
+      // 켜지지 않았으면 페이지가 평소처럼 스크롤되게 두고 안내만 (D094)
+      if (!ctl.current.enabledRef.current) { ctl.current.nudge(); return; }
       e.preventDefault();
       s.touched = true;
       const rect = cv.getBoundingClientRect();
@@ -332,15 +341,42 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
     }
     return {};
   }
+  function local(e: React.PointerEvent) {
+    const s = st.current, rect = canvas.current!.getBoundingClientRect();
+    return { x: e.clientX - rect.left - s.w / 2, y: e.clientY - rect.top - s.h / 2 };
+  }
   function onDown(e: React.PointerEvent<HTMLCanvasElement>) {
     if (e.button !== 0) return;
+    ctl.current.activate();
+    pts.current.set(e.pointerId, local(e));
+    const s = st.current;
+    // 두 손가락: 확대·축소로 바꾼다 (끌던 점은 놓는다)
+    if (pts.current.size === 2) {
+      const d = drag.current;
+      if (d?.node) { d.node.fx = d.node.fy = null; s.alphaTarget = 0; }
+      drag.current = null;
+      if (!ctl.current.lockedRef.current) pinch.current = { ...pinchOf(pts.current), view: { ...s.target } };
+      return;
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
-    const s = st.current, h = hit(e);
+    const h = hit(e);
     drag.current = { id: e.pointerId, node: h.node ?? null, sx: e.clientX, sy: e.clientY, vx: s.target.x, vy: s.target.y, moved: false };
     if (h.node) { h.node.fx = h.node.x; h.node.fy = h.node.y; }
   }
   function onMove(e: React.PointerEvent<HTMLCanvasElement>) {
     const s = st.current, d = drag.current;
+    if (pts.current.has(e.pointerId)) pts.current.set(e.pointerId, local(e));
+    const pz = pinch.current;
+    if (pz && pts.current.size === 2) {
+      const now = pinchOf(pts.current);
+      const k = clamp(pz.view.k * (now.d / pz.d), MIN_K, MAX_K);
+      // 처음 손가락 가운데에 있던 곳이 지금 손가락 가운데에 오게
+      s.target = { k, x: now.mx - ((pz.mx - pz.view.x) * k) / pz.view.k, y: now.my - ((pz.my - pz.view.y) * k) / pz.view.k };
+      s.view = { ...s.target };
+      s.touched = true;
+      kick();
+      return;
+    }
     if (d && d.id === e.pointerId) {
       if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4) d.moved = true;
       if (!d.moved) return;
@@ -349,6 +385,7 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
         d.node.fx = p.x; d.node.fy = p.y;
         s.alphaTarget = 0.25; s.alpha = Math.max(s.alpha, 0.25);
       } else {
+        if (ctl.current.lockedRef.current) return; // 고정: 화면은 움직이지 않는다
         s.touched = true;
         s.target = { ...s.target, x: d.vx + e.clientX - d.sx, y: d.vy + e.clientY - d.sy };
         s.view = { ...s.target };
@@ -365,6 +402,8 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
     }
   }
   function onUp(e: React.PointerEvent<HTMLCanvasElement>) {
+    pts.current.delete(e.pointerId);
+    if (pts.current.size < 2) pinch.current = null;
     const s = st.current, d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
@@ -390,9 +429,10 @@ export function ObsidianGraph({ nodes, links, selected, onSelect, ref, ariaLabel
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
-        onPointerCancel={() => { const d = drag.current; if (d?.node) { d.node.fx = d.node.fy = null; st.current.alphaTarget = 0; } drag.current = null; }}
+        onPointerCancel={(e) => { pts.current.delete(e.pointerId); pinch.current = null; const d = drag.current; if (d?.node) { d.node.fx = d.node.fy = null; st.current.alphaTarget = 0; } drag.current = null; }}
         onPointerLeave={onLeave}
-        style={{ cursor: "grab", touchAction: "none" }}
+        // 꺼져 있으면 손가락이 페이지를 스크롤하고, 켜지면 그래프가 손가락을 받는다
+        style={{ cursor: "grab", touchAction: control.active && !control.locked ? "none" : "pan-x pan-y" }}
       />
     </div>
   );

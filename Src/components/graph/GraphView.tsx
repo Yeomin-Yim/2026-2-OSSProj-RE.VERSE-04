@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Fold } from "@/components/ui/Fold";
 import { Mascot } from "@/components/ui/Mascot";
 import { useGraphTabs } from "./GraphTabs";
+import { GraphHint, LockButton, useGraphControl, ZoomControls } from "./GraphControls";
 import { STATUS_LABEL, ym } from "@/components/projects/format";
 import type { TagInfo } from "@/components/projects/types";
 import { ObsidianGraph, type OGHandle, type OGLink, type OGNode } from "./ObsidianGraph";
@@ -49,6 +50,7 @@ const fmt = (score: number) => score.toFixed(2);
 
 export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
   const graph = useRef<OGHandle>(null);
+  const control = useGraphControl();
   const [sel, setSel] = useState<Selection>(null);
   const [showWeak, setShowWeak] = useState(false);
 
@@ -155,7 +157,7 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
     <div className="lm">
       <div className={`workspace ${styles.workspace}`}>
         {/* ───── 왼쪽: 그림 */}
-        <div className="graph-shell og-shell">
+        <div ref={(el) => { control.shellRef.current = el; }} className={"graph-shell og-shell" + (control.active && !control.locked ? " g-on" : "")}>
           <div className="graph-toolbar">
             <label className={styles.weakToggle}>
               <input type="checkbox" checked={showWeak} onChange={(e) => setShowWeak(e.target.checked)} disabled={valid.length === strong.length} />
@@ -178,6 +180,7 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
             selected={sel}
             onSelect={setSel}
             ariaLabel={`프로젝트 ${projects.length}개, 기준 이상 연결 ${strong.length}개`}
+            control={control}
           />
           {/* 화면 읽기 프로그램·키보드용: 점을 Tab 으로 고를 수 있게 */}
           <ul className="sr-only">
@@ -188,11 +191,9 @@ export function GraphView({ projects, relations, threshold, tagInfo }: Props) {
 
           <div className="og-legend" aria-hidden="true">점 크기 = 자료 수 · 선이 밝을수록 가까운 프로젝트 · 점을 끌어 보세요</div>
 
-          <div className="zoom" aria-label="확대·축소">
-            <button type="button" onClick={() => graph.current?.zoomBy(1.3)} aria-label="확대">+</button>
-            <button type="button" onClick={() => graph.current?.zoomBy(1 / 1.3)} aria-label="축소">−</button>
-            <button type="button" onClick={() => graph.current?.fit()} aria-label="한눈에 보기" title="한눈에 보기">⟲</button>
-          </div>
+          <LockButton c={control} />
+          <GraphHint c={control} />
+          <ZoomControls disabled={control.locked} onIn={() => graph.current?.zoomBy(1.3)} onOut={() => graph.current?.zoomBy(1 / 1.3)} onFit={() => graph.current?.fit()} />
         </div>
 
         {/* ───── 오른쪽: 상세 */}
