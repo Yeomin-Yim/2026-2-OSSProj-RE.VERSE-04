@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { draftAltContent, draftProject, savePortfolio } from "@/app/(app)/portfolio/actions";
+import { draftAltContent, draftProfileField, draftProject, savePortfolio } from "@/app/(app)/portfolio/actions";
 import { kindIcon, kindLabel, ymd } from "@/components/projects/format";
 import { LoadingDots } from "@/components/ui/LoadingDots";
 import { Icon } from "@/components/ui/Icon";
@@ -614,19 +614,38 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     setProf(k, v);
     toast("기록 원문 문장을 그대로 가져왔어요 · 내 말로 다듬어 주세요");
   }
+  // 표지·나의 소개 AI (D118): 담은 프로젝트 기록 + 지금 쓴 칸 글을 근거로 한 칸씩
+  const [profBusy, setProfBusy] = useState<string | null>(null);
+  async function aiProfile(k: "slogan" | "skills" | "motivation" | "aspiration") {
+    if (prof[k].trim() && !window.confirm("지금 쓴 글을 AI 글로 바꿀까요?")) return;
+    const written = order.map((pid) => {
+      const c = content[pid] ?? {};
+      return `## ${sources[pid]?.title}\n` + sectionsFor(variant).map((sc) => (c[sc.key] ?? "").trim() ? `${sc.label}: ${c[sc.key]}` : "").filter(Boolean).join("\n");
+    }).join("\n\n");
+    setProfBusy(k);
+    const r = await draftProfileField(k, order, written);
+    setProfBusy(null);
+    if (!r.ok) { toast(`AI 가 쓰지 못했어요. 지금 글은 그대로예요 (${r.message})`); return; }
+    setProf(k, r.data);
+    toast("AI 가 썼어요 · 나에게 맞는 말인지 읽고 다듬어 주세요");
+  }
   function profileEditor() {
     return (
       <div className="card panel resume">
         <h3 className="edit-title">표지 · 나의 소개</h3>
         <div className="edit-meta">표지, 나의 소개, 성장과 역량 정리 쪽에 들어가요.</div>
-        <div className="notice notice-noai" role="note"><Icon name="info" /><span>관심 키워드는 내 기록에서 많이 나온 것으로 채웠어요. 나의 소개·앞으로의 방향은 기록 원문 문장을 가져올 수 있고, 내 말로 고쳐 쓰면 돼요.</span></div>
         {PROFILE_UI.map(({ k, label, guide, ph, rows, limit }) => {
           const v = prof[k] ?? "";
           return (
             <div key={k} className="sec">
               <h4 className="sec-h">{label}
                 {k === "skills" && <span className="origin-badge record">기록 키워드에서 가져옴</span>}
-                {(k === "motivation" || k === "aspiration") && <button className="sec-ai plain" onClick={() => fillProfile(k)}>기록에서 채우기</button>}
+                {(k === "slogan" || k === "skills" || k === "motivation" || k === "aspiration") && (
+                  <button className={"sec-ai" + (profBusy === k ? " busy" : "")} disabled={!!profBusy} onClick={() => aiProfile(k)}>
+                    {profBusy === k ? <><Icon name="sparkle" />쓰는 중<LoadingDots /></> : <><Icon name="sparkle" />{v.trim() ? "AI로 다시 쓰기" : "AI로 쓰기"}</>}
+                  </button>
+                )}
+                {(k === "motivation" || k === "aspiration") && !v.trim() && <button className="sec-rec" onClick={() => fillProfile(k)} title="기록 원문에서 맞는 문장을 옮겨 와요">기록 문장 넣기</button>}
               </h4>
               {guide && <div className="g">{guide}</div>}
               <div className="ta">

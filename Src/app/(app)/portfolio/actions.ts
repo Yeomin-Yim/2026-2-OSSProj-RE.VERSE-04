@@ -2,7 +2,7 @@
 
 import { requireUser } from "@/lib/server/auth";
 import { savePortfolio as save, type PortfolioPatch } from "@/lib/server/student/portfolio";
-import { draftAltContent as draftAlt, refineText as refine } from "@/lib/server/student/portfolio-ai";
+import { draftAltContent as draftAlt, draftProfileField as draftProfile, refineText as refine, type ProfileAiField } from "@/lib/server/student/portfolio-ai";
 import { draftProject as draft } from "@/lib/server/student/portfolio-draft";
 import type { RefineMode } from "@/lib/core/index.ts";
 
@@ -44,5 +44,15 @@ export async function draftAltContent(projectId: string, limit = 100) {
     return { ok: true as const, data: await draftAlt(supabase, projectId, Math.min(300, Math.max(30, limit))) };
   } catch (e) {
     return { ok: false as const, message: e instanceof Error ? e.message : "활동내용을 쓰지 못했어요." };
+  }
+}
+
+/** 표지·나의 소개 칸 AI (D118). 저장은 화면이 한다 */
+export async function draftProfileField(field: ProfileAiField, projectIds: string[], written: string) {
+  const { supabase } = await requireUser();
+  try {
+    return { ok: true as const, data: await draftProfile(supabase, field, projectIds.slice(0, 8), String(written ?? "").slice(0, 8000)) };
+  } catch (e) {
+    return { ok: false as const, message: e instanceof Error ? e.message : "쓰지 못했어요." };
   }
 }
