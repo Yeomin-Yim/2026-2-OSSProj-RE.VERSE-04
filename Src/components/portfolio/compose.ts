@@ -67,11 +67,9 @@ export const DETAILED_SECTIONS: SectionDef[] = [
   { key: "d_trial", no: "6", label: "시행착오와 문제 해결", guide: "문제 발생 → 원인 파악 → 해결 시도 → 수정 결과", soft: 500, rows: 6 },
   { key: "d_feedback", no: "7", label: "피드백과 개선", guide: "실제로 받은 피드백, 고친 이유와 내용, 고친 뒤 확인한 결과", soft: 500, rows: 6 },
   { key: "d_result", no: "8", label: "프로젝트 결과와 성과", guide: "최종 결과물과 특징, 확인된 성과, 해결하지 못한 한계", soft: 600, rows: 7 },
-  { key: "d_learning", no: "10", label: "성찰과 성장", guide: "새로 배운 것, 활동 전후 달라진 접근, 발전한 역량", soft: 500, rows: 6 },
-  { key: "d_next", no: "11", label: "향후 발전 방향", guide: "이후 프로젝트와의 연결, 다음에 시도하고 싶은 것", soft: 350, rows: 4 },
+  { key: "d_learning", no: "9", label: "성찰과 성장", guide: "새로 배운 것, 활동 전후 달라진 접근, 발전한 역량", soft: 500, rows: 6 },
+  { key: "d_next", no: "10", label: "향후 발전 방향", guide: "이후 프로젝트와의 연결, 다음에 시도하고 싶은 것", soft: 350, rows: 4 },
 ];
-/** 상세형 9번(증빙자료)은 글이 아니라 자료 선택이라 따로 그린다 */
-export const EVIDENCE_NO = "9";
 
 export const sectionsFor = (v: Variant) => (v === "simple" ? SIMPLE_SECTIONS : DETAILED_SECTIONS);
 export const keysFor = (v: Variant): readonly SecKey[] => (v === "simple" ? SIMPLE_KEYS : DETAILED_KEYS);

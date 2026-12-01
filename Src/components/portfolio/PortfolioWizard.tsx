@@ -28,7 +28,7 @@ import type { ProjectRow } from "@/lib/server/projects";
 import type { Portfolio } from "@/lib/server/student/portfolio";
 import {
   altContent, draftTexts, edit, editedCount, fillMissing, originClass, photoFiles, profileFromRecords, refill, sectionsFor, totalLength, withEvidenceDefaults,
-  EVIDENCE_NO, META, ORIGIN_HINT, ORIGIN_LABEL,
+  META, ORIGIN_HINT, ORIGIN_LABEL,
   type AiTexts, type ContentMap, type FileInfo, type ProjectContent, type SecKey, type SectionDef, type StructuredAiTexts, type Variant,
 } from "./compose";
 import { CoverImage } from "./CoverImage";
@@ -686,27 +686,6 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   }
 
   /** 증빙자료 고르기 (상세형 7번 · 간단형 오른쪽) */
-  function evidencePicker(pid: string, compact = false) {
-    const files = filesOf[pid] ?? [], chosen = content[pid]?.evidence ?? [];
-    const toggleEv = (fid: string) => setField(pid, { evidence: chosen.includes(fid) ? chosen.filter((x) => x !== fid) : [...chosen, fid] });
-    if (!files.length) return <div className="hint">이 프로젝트에 자료가 없어요. <Link href={`/projects/${pid}`}>프로젝트 관리</Link>에서 사진·문서·링크를 올려 주세요.</div>;
-    return (
-      <div className={"ev-list" + (compact ? " compact" : "")}>
-        {files.map((f) => {
-          const on = chosen.includes(f.id);
-          return (
-            <label key={f.id} className={"ev-row" + (on ? " on" : "")}>
-              <input type="checkbox" checked={on} onChange={() => toggleEv(f.id)} />
-              <span className="ev-ico"><Icon name={kindIcon(f.kind)} /></span>
-              <span className="ev-t"><b>{f.title}</b><small>{kindLabel(f.kind)} · {ymd(f.recorded_at)}{f.is_result ? " · 결과물" : ""}{f.has_file ? " · 원본 파일" : f.url ? " · 링크" : ""}</small></span>
-              <button type="button" className="icon-btn" aria-label={`${f.title} 내용 보기`} onClick={(e) => { e.preventDefault(); const r = sources[pid].records.find((x) => x.id === f.id); setViewRecord({ title: f.title, text: r?.text ?? "" }); }}><Icon name="eye" /></button>
-            </label>
-          );
-        })}
-        <p className="hint" style={{ margin: "6px 0 0" }}>{chosen.length}개 선택 · 미리보기의 증빙자료 목록에 들어가요. 원본은 제출할 때 따로 첨부해요.</p>
-      </div>
-    );
-  }
 
   /** 간단형 1번: 프로젝트 정보 (이름·기간은 프로젝트에서, 대표 이미지는 사진 자료에서) */
   function infoBlock(pid: string) {
@@ -821,13 +800,6 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
             {secs.map((sec) => (
               <div key={sec.key}>
                 {sectionEditor(cur, sec)}
-                {variant === "detailed" && sec.key === "d_result" && (
-                  <div className="sec">
-                    <h4 className="sec-h"><span className="sec-no">{EVIDENCE_NO}</span>사진·문서·링크 등 증빙자료<span className="origin-badge info">내 자료에서 선택</span></h4>
-                    <div className="g">이 프로젝트에 올린 자료 중 포트폴리오에 증빙으로 소개할 것을 골라요.</div>
-                    {evidencePicker(cur)}
-                  </div>
-                )}
               </div>
             ))}
             {prompts([["portfolio-project", [s]]], true)}
