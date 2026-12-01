@@ -1880,3 +1880,7 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .draft-tools{flex-direction:column;align-items:flex-start;gap:8px}
 .sec-h{row-gap:6px;margin-bottom:6px}
 .sec .g{margin-top:0;line-height:1.55}
+.edit-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.edit-head>div{min-width:0}
+.edit-redraft{flex:none;white-space:nowrap}
+@media (max-width:900px){.edit-head{flex-direction:column}}

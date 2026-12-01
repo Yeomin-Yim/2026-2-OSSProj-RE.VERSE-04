@@ -768,8 +768,16 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
         <div className="draft-grid">
           {orderList()}
           <div className={"card panel edit-card" + (flash ? " flash" : "")}>
-            <h3 className="edit-title"><span className="ord-no">{pad(pos + 1)}</span>{s.title}</h3>
-            <div className="edit-meta">{period(s)} · <b className="ord-pos">{info.label} · 포트폴리오 {pageNo} · {pos + 1}/{order.length}번째 프로젝트</b></div>
+            {/* 전체 초안 다시 만들기: 이 프로젝트 칸 전부를 새로 쓰는 버튼이라 카드 오른쪽 위에 (D117) */}
+            <div className="edit-head">
+              <div>
+                <h3 className="edit-title"><span className="ord-no">{pad(pos + 1)}</span>{s.title}</h3>
+                <div className="edit-meta">{period(s)} · <b className="ord-pos">{info.label} · 포트폴리오 {pageNo} · {pos + 1}/{order.length}번째 프로젝트</b></div>
+              </div>
+              <button className="btn sm edit-redraft" disabled={drafting} onClick={() => redraft(cur)}>
+                {drafting ? <><Icon name="sparkle" />새 초안을 쓰는 중<LoadingDots /></> : <><Icon name="sparkle" />전체 초안 다시 만들기</>}
+              </button>
+            </div>
             {changed(cur) && (
               <div className="pf-changed" role="status">
                 <span className="pf-changed-ico" aria-hidden="true"><Icon name="refresh" /></span>
@@ -793,9 +801,6 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
                 {len > info.target * 1.2 ? `조금 길어요 · ${info.pages}에 맞추려면 ${Math.round((len - info.target) / 10) * 10}자쯤 줄여 보세요` : `${info.pages}에 알맞은 분량이에요`}
                 {empty ? ` · 비어 있는 칸 ${empty}개` : ""}
               </span>
-              <button className="btn sm" disabled={drafting} onClick={() => redraft(cur)}>
-                {drafting ? <><Icon name="sparkle" />새 초안을 쓰는 중<LoadingDots /></> : <><Icon name="sparkle" />전체 초안 다시 만들기</>}
-              </button>
             </div>
             {variant === "simple" && infoBlock(cur)}
             {secs.map((sec) => (
