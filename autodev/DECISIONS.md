@@ -1324,3 +1324,8 @@
 - 확인 안 한 이메일로 다시 가입하면 '이미 가입'이었다 → 확인 메일 다시 보내기를 시도해 보내지면 메일 확인 화면(sent=3), 거절되면(확인까지 끝난 계정) '로그인/비밀번호 찾기' 안내
 - 남은 일(대시보드, 사람): ① 스팸 — Supabase 기본 발송 서버 대신 사용자 SMTP(Resend 등 + 도메인 SPF/DKIM) ② 다른 기기에서도 바로 로그인되게 — 메일 템플릿 링크를 {{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email 로(코드는 이미 지원) ③ Site URL·Redirect URLs 를 배포 주소로
 - 결과: tsc·test 통과. 실제 가입은 화면 확인 못 함(개발 서버 꺼짐·새 계정 필요)
+
+## D124. 확인 링크 만료(otp_expired) 안내 + 로그인 화면에서 확인 메일 다시 받기 (2026-12-01 · 사람 제보)
+- 제보 화면: /login?error=…#error=access_denied&error_code=otp_expired. Supabase 는 거절 이유를 주소 # 뒤에 붙여 서버가 못 읽었다 → /auth/confirm 은 linkerr 만 넘기고, 로그인 화면의 LinkError 가 # 을 읽어 안내
+- 흔한 원인: 확인 메일을 여러 번 받으면(재가입·다시 보내기) 앞선 메일 링크는 무효. 안내 문구에 '가장 마지막 메일' 명시
+- 로그인 폼의 이메일 칸 그대로 '확인 메일 다시 받기'(formAction, formNoValidate). 엔터는 로그인 버튼이 먼저 받도록 뒤에 배치

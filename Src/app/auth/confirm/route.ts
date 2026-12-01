@@ -38,6 +38,9 @@ export async function GET(request: NextRequest) {
       // ?code= 방식(D123): 링크를 누른 순간 Supabase 에서 이메일 확인은 끝났다. 가입한 브라우저가 아니라(휴대폰 메일 앱 등)
       // 우리 쪽 세션 만들기만 실패한 것이라, 실패가 아니라 '확인 완료 → 로그인' 으로 안내한다
       to.searchParams.set("notice", "이메일 확인이 끝났어요. 가입한 이메일과 비밀번호로 로그인해 주세요.");
+    } else if (expired || (!code && !tokenHash)) {
+      // ?code= 방식에서 Supabase 가 거절하면 이유를 주소 #error_code=… 에 붙여 보낸다(서버는 못 읽음) → 로그인 화면이 읽어 안내하고 다시 받기 버튼을 보인다
+      to.searchParams.set("linkerr", expired ? "otp_expired" : "1");
     } else {
       to.searchParams.set("error", expired
         ? "확인 링크가 만료됐어요. 로그인해 보고, 안 되면 가입 화면에서 확인 메일을 다시 받아 주세요."

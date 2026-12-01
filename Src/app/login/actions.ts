@@ -88,6 +88,23 @@ export async function signupEmailSent(): Promise<string | null> {
   return (await cookies()).get(SIGNUP_EMAIL_COOKIE)?.value ?? null;
 }
 
+/** 로그인 화면에서 적은 이메일로 가입 확인 메일 다시 보내기 (확인 링크가 만료됐을 때, D124) */
+export async function resendSignupMailTo(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const back = (m: string) => redirect("/login?linkerr=otp_expired&error=" + encodeURIComponent(m));
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) back("위 이메일 칸에 가입한 이메일을 적고 다시 눌러 주세요.");
+  const supabase = await createClient();
+  const origin = await siteUrl();
+  const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: `${origin}/auth/confirm` } });
+  if (error) {
+    console.info("로그인 화면 다시 보내기:", error.message);
+    if (/rate|seconds/i.test(error.message)) back("조금 전에 보냈어요. 메일함(스팸함 포함)을 보고, 1분쯤 뒤에 다시 눌러 주세요.");
+    back("보내지 못했어요. 이미 확인을 마친 계정이면 그냥 로그인하면 돼요.");
+  }
+  await rememberSignupEmail(email);
+  redirect("/signup?sent=2");
+}
+
 /** 가입 확인 메일 다시 보내기 */
 export async function resendSignupMail() {
   const email = await signupEmailSent();
