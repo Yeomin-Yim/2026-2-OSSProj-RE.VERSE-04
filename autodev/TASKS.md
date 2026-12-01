@@ -6,6 +6,7 @@
 
 | ID | 작업 | GOAL 항목 | 상태 |
 |---|---|---|---|
+| T99 | **실험 끝나면 꼭 제거**: 테스트용 '프로젝트 전체 비우기'(D136). `Src/components/shell/Sidebar.tsx`의 `<ClearProjects />` 한 줄 삭제 (원하면 `ClearProjects.tsx`·`clearMyProjects`·`clearAllProjects`·`.clear-link` CSS도) | 임시 | 대기 (사람이 실험 종료를 알리면) |
 | T00 | 기능 대조표 작성: 발표·프로토타입의 기능 하나하나 ↔ 현재 코드(파일·함수) ↔ 상태. `autodev/PARITY.md` | 전체 | 진행 (첫 판 #001, 🟡미확인 항목을 화면으로 확인해 갱신) |
 | T01 | 화면별 외형 차이 목록 (스크린샷 비교 환경 구성 포함: dev 서버 + Playwright) `autodev/UI_GAP.md` | B 전체 | 대기 |
 | T02 | 거캠 가져오기 화면 연결 (실제 거캠 PDF로 끝까지 확인) | ① | 대기 |
