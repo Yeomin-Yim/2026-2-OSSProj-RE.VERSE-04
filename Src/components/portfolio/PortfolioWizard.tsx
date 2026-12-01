@@ -693,7 +693,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     const s = sources[pid], photos = photoFiles(filesOf[pid] ?? []), cover = content[pid]?.cover ?? "";
     return (
       <div className="sec info-sec">
-        <h4 className="sec-h"><span className="sec-no">1</span>프로젝트 정보<span className="origin-badge info" title={ORIGIN_HINT.info}>프로젝트 정보</span></h4>
+        <h4 className="sec-h"><span className="sec-no">1</span>프로젝트 정보</h4>
         <div className="info-grid">
           <div className="cover-box">
             {cover ? <CoverImage recordId={cover} alt={`${s.title} 대표 이미지`} className="cover-img" /> : <div className="cover-img cover-ph">{photos.length ? "대표 이미지 없음" : "사진 자료가 없어요"}</div>}
