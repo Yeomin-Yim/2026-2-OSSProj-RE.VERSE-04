@@ -121,6 +121,8 @@ export async function refreshKeywords(db: Db, lockToken: string | null = null): 
       const message = e instanceof Error ? e.message : String(e);
       const stage = /AI 판정|AI 검증/.test(message) ? "judge" : /임베딩/.test(message) ? "embedding" : "refresh";
       if (/stale keyword snapshot/.test(message)) { console.info(`키워드 정리 (${x.project.title}): 도중에 기록이 바뀌어 저장하지 않음`); continue; }
+      // 정리하는 사이에 프로젝트가 지워지거나 합쳐졌다: 실패가 아니다. 실패로 치면 15분 보류가 걸려 다른 프로젝트까지 멈춘다 (D105)
+      if (/project not found/.test(message)) { console.info(`키워드 정리 (${x.project.title}): 도중에 프로젝트가 지워지거나 합쳐져 건너뜀`); continue; }
       const { error } = lockToken ? await db.rpc("kw_log_failure", { p_lock_token: lockToken, p_run: {
         project_id: x.project.id, fingerprint: x.print, pipeline_version: `${PIPELINE_VERSION}/${JUDGE_VERSION}`,
         params: PARAMS, stats: {}, status: "failed", stage, embedding_model: EMBED_MODEL, embedding_dimensions: EMBED_DIMENSIONS,
