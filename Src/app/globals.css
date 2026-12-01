@@ -1922,6 +1922,9 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .leave-ask button{padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:#fff;font:inherit;font-size:11px;cursor:pointer;color:var(--sub)}
 .leave-ask button.danger{border-color:#E5484D;background:#E5484D;color:#fff}
 .leave-ask button:disabled{opacity:.6;cursor:default}
-@media (max-width:768px){.leave-link,.leave-ask{display:none}}
+/* 테스트용 전체 비우기 (D136, 임시): 거의 안 보이게 */
+.clear-link{margin-top:auto;align-self:flex-start;padding:2px 6px;border:0;background:none;font:inherit;font-size:9px;color:var(--hint);opacity:.2;cursor:pointer}
+.clear-link:hover{opacity:.7}
+@media (max-width:768px){.leave-link,.leave-ask,.clear-link{display:none}}
 
 .leave-err{color:#C62828;font-weight:600}
