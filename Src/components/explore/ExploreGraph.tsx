@@ -454,7 +454,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     <>
       <div className="workspace">
         <section ref={(el) => { control.shellRef.current = el; }} className={"graph-shell" + (control.active && !control.locked ? " g-on" : "")} aria-label="진로 탐색 그래프">
-          <div className="graph-toolbar">
+          <div className={"graph-toolbar" + (mode && data[mode].lenses ? " has-lens" : "")}>
             <div className="crumbs">
               {!mode ? <span className="lm-crumb current">탐색 시작</span> : crumbs.map((n, i) => (
                 <span key={n.id} style={{ display: "contents" }}>
