@@ -60,6 +60,7 @@ const snap = (v: number) => Math.max(240, Math.round(v / 40) * 40);
 const short = (s: string, n = 14) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 const RANK_STEP = 5;
+const UNI_STEP = 8;
 const LENS_HINT: Record<LensKey, string> = {
   overall: "넓이와 깊이를 함께 본 점수",
   similar: "커리어넷 학과·직업 1,000여 곳 중 내 프로젝트와 이어지는 곳 (AI 가 이유와 함께 고름)",
@@ -73,13 +74,17 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   const [lens, setLens] = useState<LensKey>("overall");
   // 점수 관점은 15위까지 받아 5개씩 보여 준다: 0 → 1–5위, 1 → 6–10위, 2 → 11–15위 (D108)
   const [rankPage, setRankPage] = useState(0);
+  // 학과를 고른 뒤 개설 대학: 서버는 24곳까지, 화면은 8곳씩 '다른 대학 보기' (D122)
+  const [uniPage, setUniPage] = useState(0);
   const data = useMemo<ExploreData>(() => {
     const pick = (s: ExploreData["college"]) => {
       const list = s.lenses?.[lens]?.length ? s.lenses[lens]! : s.children;
       return { ...s, children: lens === "similar" ? list : list.slice(rankPage * RANK_STEP, rankPage * RANK_STEP + RANK_STEP) };
     };
-    return { ...raw, college: pick(raw.college), career: pick(raw.career) };
-  }, [raw, lens, rankPage]);
+    const c = pick(raw.college);
+    const next = uniPage ? Object.fromEntries(Object.entries(c.next).map(([k, v]) => [k, v.slice(uniPage * UNI_STEP, uniPage * UNI_STEP + UNI_STEP)])) : Object.fromEntries(Object.entries(c.next).map(([k, v]) => [k, v.slice(0, UNI_STEP)]));
+    return { ...raw, college: { ...c, next }, career: pick(raw.career) };
+  }, [raw, lens, rankPage, uniPage]);
   const router = useRouter();
   const toast = useToast();
   const { isScrapped } = useStudent();
@@ -235,6 +240,23 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   // ───── 다음 순위 · AI로 다시 추천 (D108)
   const rankTotal = mode ? (raw[mode].lenses?.[lens]?.length ?? raw[mode].children.length) : 0;
   const rankPages = Math.max(1, Math.ceil(rankTotal / RANK_STEP));
+  const curMajor = mode === "college" && path.length === 1 ? path[0] : null;
+  const uniTotal = curMajor ? (raw.college.next[curMajor]?.length ?? 0) : 0;
+  const uniPages = Math.max(1, Math.ceil(uniTotal / UNI_STEP));
+  function nextUnis() {
+    setUniPage((p) => (p + 1) % uniPages);
+    setSel(null); setPostings(null); setMoved({});
+    generate(400);
+  }
+  // 다른 학과로 옮기거나 처음으로 가면 대학 쪽은 1쪽부터
+  const pathKey = path.join(">");
+  const lastPathKey = useRef(pathKey);
+  useEffect(() => {
+    if (lastPathKey.current === pathKey) return;
+    const prevMajor = lastPathKey.current.split(">")[0];
+    lastPathKey.current = pathKey;
+    if (path[0] !== prevMajor) setUniPage(0);
+  }, [pathKey]); // eslint-disable-line react-hooks/exhaustive-deps
   function nextRank() {
     setRankPage((p) => (p + 1) % rankPages);
     setPath([]); setPostings(null); setMoved({});
@@ -538,7 +560,13 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
             )}
             <div className="toolbar-actions">
               {/* '처음부터'는 경로 첫 칸(대학 진학 ▾)으로, '이전'은 경로 칸으로 (D108) */}
-              {mode && !demo && lens === "similar" && raw.similar && (
+              {mode === "college" && path.length === 1 && uniTotal > UNI_STEP && (
+                <button className="tool-btn ex-rank" disabled={revealing || loading} onClick={nextUnis} title="이 학과가 있는 다른 대학을 보여 줘요 (끝까지 보면 처음부터)">
+                  <RankIcon />{uniPage + 1 < uniPages ? "다른 대학 보기" : "처음 대학부터"}
+                  <small className="ex-left">{uniPage * UNI_STEP + 1}–{Math.min(uniTotal, (uniPage + 1) * UNI_STEP)} / {uniTotal}곳</small>
+                </button>
+              )}
+              {mode && !path.length && !demo && lens === "similar" && raw.similar && (
                 <>
                   {raw.similar.undo[mode] && (
                     <button className="tool-btn ex-undo" disabled={rerolling || revealing || loading} onClick={undoReroll} title="AI로 다시 추천하기 전 목록으로 돌아가요">
@@ -553,7 +581,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
                   </button>
                 </>
               )}
-              {mode && lens !== "similar" && rankTotal > RANK_STEP && (
+              {mode && !path.length && lens !== "similar" && rankTotal > RANK_STEP && (
                 <button className="tool-btn ex-rank" disabled={revealing || loading} onClick={nextRank} title="다음 순위의 추천을 보여 줘요 (끝까지 보면 다시 1위부터)">
                   <RankIcon />{rankPage + 1 < rankPages ? "다음 순위" : "1위부터"}
                   <small className="ex-left">{rankPage * RANK_STEP + 1}–{Math.min(rankTotal, (rankPage + 1) * RANK_STEP)}위</small>

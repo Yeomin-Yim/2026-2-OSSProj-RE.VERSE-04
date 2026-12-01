@@ -240,7 +240,8 @@ function publicNodes(job: ExNode, items: PublicPostingWithFiles[]): ExNode[] {
   }));
 }
 
-const UNIS_PER_MAJOR = 8;
+// 화면은 8곳씩 보여 주고 '다른 대학 보기'로 넘긴다 (D122)
+const UNIS_PER_MAJOR = 24;
 type Admission = NonNullable<ExNode["admission"]>;
 const admRank = (a?: Admission) => (a?.tone === "alt" ? 0 : a?.tone === "ok" ? 1 : 2);
 
