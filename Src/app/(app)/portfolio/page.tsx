@@ -1,5 +1,7 @@
 import { PortfolioWizard, type PickProject } from "@/components/portfolio/PortfolioWizard";
-import { checkProject, filterProjectRecords, isTemplateId, orderProjects, type PortfolioSource } from "@/lib/core/index.ts";
+import { cookies } from "next/headers";
+import { checkProject, filterProjectRecords, isTemplateId, type PortfolioSource } from "@/lib/core/index.ts";
+import { PF_PLACE, PF_PLACE_TTL, readPlace } from "@/components/portfolio/place";
 import { getDisplayName, requireUser } from "@/lib/server/auth";
 import { loadDictionary } from "@/lib/server/dictionary";
 import { matching, tagLabel } from "@/lib/server/keywords/meta";
@@ -50,17 +52,22 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const type = one(sp.type);
   const explicit = !!one(sp.step) || !!type;
   const built = !!portfolio.built_at && portfolio.project_ids.some((id) => projects.some((p) => p.id === id));
-  // 첫 방문(만든 적 없음 · 단계·서식 지정 없이 들어옴): 팀·개인주제 프로젝트 최근 4개로 바로 초안 (D041)
-  const autoPick = !explicit && !built ? orderProjects(projects).main.slice(0, 4).map((p) => p.id) : [];
-  // 만든 적 있으면 바로 편집 화면
-  const step = explicit ? Math.min(3, Math.max(1, Number(one(sp.step)) || 1)) : built ? 3 : autoPick.length ? 2 : 1;
+  // 들어오기만 해서는 초안을 만들지 않는다: 만드는 건 언제나 1 형식 → 2 프로젝트 → 3 (D107, D041 되돌림)
+  //   방금까지 보던 곳(같은 브라우저 세션 · 마지막 동작 1시간 안): 그 단계·프로젝트 그대로
+  //   오랜만에(그 밖): 바로 편집 화면이 아니라 '이어서 할 초안' 카드부터
+  const place = readPlace((await cookies()).get(PF_PLACE)?.value, Date.now(), PF_PLACE_TTL);
+  // 3단계로 돌아가는 건 이어서 고칠 초안이 남아 있을 때만
+  const recent = !!place && (place.step < 3 || built);
+  const step = explicit ? Math.min(3, Math.max(1, Number(one(sp.step)) || 1)) : recent ? place!.step : 1;
+  const welcome = !explicit && built && !recent;
   return (
     <PortfolioWizard
       projects={picks}
       initial={portfolio}
       initialStep={step as 1 | 2 | 3}
-      initialType={isTemplateId(type) && type !== "portfolio-profile" ? type : autoPick.length ? "portfolio-project" : null}
-      autoPick={autoPick}
+      initialType={isTemplateId(type) && type !== "portfolio-profile" ? type : null}
+      initialCur={!explicit && recent ? place!.cur : null}
+      welcome={welcome}
       userName={userName}
     />
   );

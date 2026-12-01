@@ -35,6 +35,8 @@ import { CoverImage } from "./CoverImage";
 import { AltSheet, type AltRowX } from "./Sheets";
 import { emptyItems, LandscapeDocument } from "./LandscapeDocument";
 import { PrintPortal, waitForPrintAssets } from "./PrintPortal";
+import { PF_PLACE, basisOf, writePlace } from "./place";
+import { ResumeCard } from "./ResumeCard";
 
 export type PickProject = ProjectRow & { checks: Record<CheckKey, boolean>; source: PortfolioSource; files: FileInfo[] };
 type Step = 1 | 2 | 3;
@@ -56,11 +58,13 @@ const VARIANT_INFO: Record<Variant, { label: string; pages: string; target: numb
 };
 
 // content(jsonb)에 형식(_meta)을 같이 담는다. 서버 타입은 3섹션이라 넓혀서 보낸다 (D005)
-const pack = (c: ContentMap, v: Variant) => ({ ...c, [META]: { variant: v } }) as unknown as Record<string, ProjectDraft>;
-function unpack(raw: Portfolio["content"]): { content: ContentMap; variant: Variant } {
+// pending: AI 초안을 쓰는 중인 프로젝트. 다 쓰면 비운다 → 도중에 나갔다 오면 '쓰다 멈춘 초안'으로 알린다 (D107)
+const pack = (c: ContentMap, v: Variant, pending: string[] = []) =>
+  ({ ...c, [META]: pending.length ? { variant: v, pending } : { variant: v } }) as unknown as Record<string, ProjectDraft>;
+function unpack(raw: Portfolio["content"]): { content: ContentMap; variant: Variant; pending: string[] } {
   const { [META]: meta, ...rest } = (raw ?? {}) as Record<string, unknown>;
-  const v = (meta as { variant?: string } | undefined)?.variant;
-  return { content: rest as ContentMap, variant: v === "detailed" ? "detailed" : "simple" };
+  const m = (meta ?? {}) as { variant?: string; pending?: unknown };
+  return { content: rest as ContentMap, variant: m.variant === "detailed" ? "detailed" : "simple", pending: Array.isArray(m.pending) ? m.pending.filter((x): x is string => typeof x === "string") : [] };
 }
 const priorOf = (c: ProjectContent | undefined): AiTexts => ({ problem: c?.problem, role: c?.role, result: c?.result });
 
@@ -69,12 +73,14 @@ interface Props {
   initial: Portfolio;
   initialStep: Step;
   initialType: TemplateId | null;
-  /** 첫 방문: 이 프로젝트들로 바로 초안을 만든다 (D041). 비어 있으면 평소처럼 단계대로 */
-  autoPick?: string[];
+  /** 방금까지 편집하던 프로젝트 (같은 세션으로 돌아왔을 때) */
+  initialCur?: string | null;
+  /** 오랜만에 열었고 이어서 고칠 초안이 있다: 단계 화면 대신 '이어서 할 초안' 카드부터 (D107) */
+  welcome?: boolean;
   userName: string;
 }
 
-export function PortfolioWizard({ projects, initial, initialStep, initialType, userName, autoPick = [] }: Props) {
+export function PortfolioWizard({ projects, initial, initialStep, initialType, initialCur = null, welcome: welcomeAtStart = false, userName }: Props) {
   const toast = useToast();
   const sources = Object.fromEntries(projects.map((p) => [p.id, p.source]));
   const filesOf = Object.fromEntries(projects.map((p) => [p.id, p.files])) as Record<string, FileInfo[]>;
@@ -93,7 +99,15 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
   const [alt, setAlt] = useState(initial.alt);
   const [built, setBuilt] = useState(!!initial.built_at && known(initial.project_ids).length > 0);
   const [step, setStepState] = useState<Step>(initialStep === 3 && !(initial.built_at && known(initial.project_ids).length) ? 2 : initialStep);
-  const [cur, setCur] = useState<string>(known(initial.project_ids)[0] ?? PROFILE);
+  const [cur, setCur] = useState<string>(() => {
+    const ids = known(initial.project_ids);
+    return initialCur && (initialCur === PROFILE || ids.includes(initialCur)) ? initialCur : ids[0] ?? PROFILE;
+  });
+  const [welcome, setWelcome] = useState(welcomeAtStart);
+  // 초안에 담았다가 지워진 프로젝트 수 (편집 화면 위 한 줄 안내, 닫을 수 있음)
+  const [gone, setGone] = useState(() => (initial.built_at ? initial.project_ids.filter((pid) => !sources[pid]).length : 0));
+  // 쓰다 멈춘 AI 초안 (지금 있는 프로젝트만)
+  const [stalled, setStalled] = useState<string[]>(() => known(start.pending));
   const [save, setSave] = useState<SaveState>("saved");
   const [preview, setPreview] = useState(false);
   const [viewRecord, setViewRecord] = useState<{ title: string; text: string } | null>(null);
@@ -116,6 +130,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
 
   // ───── 저장: 바뀐 내용을 0.7초 모았다가 portfolios 에 한 번에
   const pending = useRef<Patch>({});
+  const touchRef = useRef<() => void>(() => {});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idRef = useRef(id);
   useEffect(() => { idRef.current = id; }, [id]);
@@ -137,6 +152,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     return true;
   }, [toast]);
   const queue = useCallback((patch: Patch, now = false) => {
+    touchRef.current();
     pending.current = { ...pending.current, ...patch };
     setSave("saving");
     if (timer.current) clearTimeout(timer.current);
@@ -147,14 +163,19 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
 
   // 연결 그래프에서 서식을 골라 들어오면 그 서식을 저장
   useEffect(() => { if (initialType && initialType !== initial.template_id) queue({ template_id: initialType }, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // 첫 방문: 고르는 단계 없이 바로 초안 (D041). 형식·프로젝트는 편집 화면에서 바꾼다
-  const autoStarted = useRef(false);
-  useEffect(() => {
-    if (autoStarted.current || !autoPick.length) return;
-    autoStarted.current = true;
-    setSelected(autoPick);
-    void build(autoPick);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // 지워진 프로젝트는 초안 목록에서도 빼 둔다 (글은 지우지 않는다: 같은 id 가 돌아올 일은 없지만 학생 글은 남긴다)
+  useEffect(() => { if (gone && order.length) queue({ project_ids: order }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 마지막으로 보던 곳 (D107): 브라우저 세션 쿠키. 단계·프로젝트를 옮기거나 고칠 때마다 시각을 새로 적는다
+  const welcomeRef = useRef(welcome);
+  useEffect(() => { welcomeRef.current = welcome; }, [welcome]);
+  const touch = useCallback(() => {
+    if (welcomeRef.current) return; // 카드만 보고 나가면 '오랜만' 상태를 그대로 둔다
+    document.cookie = `${PF_PLACE}=${encodeURIComponent(writePlace(stepRef.current, curRef.current))}; path=/; SameSite=Lax`;
+  }, []);
+  const stepRef = useRef(step), curRef = useRef(cur);
+  useEffect(() => { touchRef.current = touch; }, [touch]);
+  useEffect(() => { stepRef.current = step; curRef.current = cur; touch(); }, [step, cur, welcome, touch]);
 
   /** 내용 바꾸기 + 저장 예약 */
   const putContent = (next: ContentMap, v: Variant = variant) => { setContent(next); queue({ content: pack(next, v) }); };
@@ -245,8 +266,8 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
   }
 
   /** 처음 담는 프로젝트의 초안: 간단형·상세형 둘 다 채운다 (형식을 바꿔도 AI 를 다시 부르지 않게) */
-  const firstDraft = (pid: string, structured: StructuredAiTexts | null, base?: ProjectContent) =>
-    withEvidenceDefaults(refill(refill(base, sources[pid], "simple", { structured }), sources[pid], "detailed", { structured }), filesOf[pid] ?? []);
+  const firstDraft = (pid: string, structured: StructuredAiTexts | null, base?: ProjectContent): ProjectContent =>
+    ({ ...withEvidenceDefaults(refill(refill(base, sources[pid], "simple", { structured }), sources[pid], "detailed", { structured }), filesOf[pid] ?? []), _basis: basisOf(sources[pid]) });
 
   // ───── 2단계
   function toggle(pid: string) {
@@ -275,9 +296,9 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     const nextProfile = profile ?? { ...emptyProfile(), skills: topTags(nextOrder.map((p) => sources[p])).join(", "), ...profileFromRecords(nextOrder.map((p) => sources[p]), nextContent, variant) };
     setOrder(nextOrder); setContent(nextContent); setAlt(nextAlt); setProfile(nextProfile); setBuilt(true);
     setCur(nextOrder.includes(cur) ? cur : nextOrder[0]);
-    queue({ template_id: type, project_ids: nextOrder, content: pack(nextContent, variant), alt: nextAlt, profile: nextProfile, built_at: new Date().toISOString() });
-
     const aiTargets = isP ? fresh : [];
+    queue({ template_id: type, project_ids: nextOrder, content: pack(nextContent, variant, aiTargets), alt: nextAlt, profile: nextProfile, built_at: new Date().toISOString() });
+
     setProgress({ stage: "save", targets: aiTargets, done: [], failed: [] });
     if (!(await flush())) {
       setProgress({ stage: "error", targets: [], done: [], failed: [], message: "포트폴리오를 저장하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요." });
@@ -294,6 +315,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
       aiTargets.forEach((pid, i) => { const r = results[i]; if (typeof r !== "string") merged[pid] = firstDraft(pid, r, merged[pid]); });
       const err = results.find((r): r is string => typeof r === "string");
       putContent(merged);
+      setStalled([]);
       // 표지 소개는 AI 초안이 오기 전 기록 발췌로 먼저 만들어졌다. 학생이 아직 소개를 만든 적 없으면 AI 초안으로 다시 (D047)
       if (!profile) {
         const auto = profileFromRecords(nextOrder.map((p) => sources[p]), merged, variant);
@@ -306,9 +328,32 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     }
     setProgress(null);
     setStep(3);
-    // 첫 방문 자동 초안이면 완성된 문서부터 보여 준다 (D041): 학생이 원하는 건 결과물. 고치기는 그다음
-    if (autoStarted.current && pick === autoPick) setPreview(true);
   }
+
+  /** 쓰다 멈춘 AI 초안 이어 쓰기 (학생이 누를 때만). 직접 고친 칸은 refill 이 지킨다 */
+  async function resumeStalled() {
+    const targets = stalled.filter((pid) => sources[pid]);
+    if (!targets.length) { setStalled([]); return; }
+    queue({ content: pack(content, variant, targets) }, true);
+    setProgress({ stage: "draft", targets, done: [], failed: [] });
+    const results = await Promise.all(targets.map(async (pid) => {
+      const r = await aiDraft(pid);
+      setProgress((p) => p && ({ ...p, done: [...p.done, pid], failed: typeof r === "string" ? [...p.failed, pid] : p.failed }));
+      return r;
+    }));
+    const merged = { ...content };
+    targets.forEach((pid, i) => { const r = results[i]; if (typeof r !== "string") merged[pid] = firstDraft(pid, r, merged[pid]); });
+    putContent(merged);
+    setStalled([]);
+    setProgress(null);
+    const err = results.find((r): r is string => typeof r === "string");
+    toast(err ? `AI 초안을 받지 못한 프로젝트는 지금 글을 그대로 두었어요 (${err})` : "멈췄던 초안을 마저 썼어요 · 기록과 다른 곳이 없는지 확인해 주세요");
+  }
+  /** 기록이 바뀐 걸 알고도 지금 글을 그대로 쓰기로: 지문만 새로 적는다 */
+  function keepBasis(pid: string) {
+    putContent({ ...content, [pid]: { ...(content[pid] ?? {}), _basis: basisOf(sources[pid]) } });
+  }
+  const changed = (pid: string) => { const b = content[pid]?._basis; return !!b && !!sources[pid] && b !== basisOf(sources[pid]); };
   function step2() {
     return (
       <>
@@ -424,7 +469,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     // 실패하면 지금 글을 그대로 둔다. 성공하면 두 형식을 함께 다시 채우되 직접 고친 칸은 지킨다 (D058)
     if (typeof r === "string") { toast(`AI 초안을 받지 못했어요. 지금 글은 그대로 두었어요 (${r})`); return; }
     const simple = refill(c, sources[pid], "simple", { structured: r });
-    putContent({ ...content, [pid]: refill(simple, sources[pid], "detailed", { structured: r, prior: priorOf(c) }) });
+    putContent({ ...content, [pid]: { ...refill(simple, sources[pid], "detailed", { structured: r, prior: priorOf(c) }), _basis: basisOf(sources[pid]) } });
     toast("새 초안으로 바꿨어요 · 기록과 다른 곳이 없는지 확인해 주세요");
   }
   /** 항목 하나를 기록(개요·원문 발췌)으로 다시 채우기 */
@@ -460,7 +505,9 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
         <button className={"ord-item" + (isP ? " sel" : "")} onClick={() => setCur(PROFILE)}><span className="no">P</span>표지 · 나의 소개{isP && <small>현재 편집 중</small>}</button>
         {order.map((pid, i) => (
           <button key={pid} className={"ord-item" + (pid === cur ? " sel" : "")} onClick={() => setCur(pid)}>
-            <span className="no">{pad(i + 1)}</span>{sources[pid].title}{pid === cur && <small>현재 편집 중</small>}
+            <span className="no">{pad(i + 1)}</span>{sources[pid].title}
+            {changed(pid) && <span className="ord-dot" title="초안을 만든 뒤 기록이 바뀌었어요" aria-label="기록이 바뀜" />}
+            {pid === cur && <small>현재 편집 중</small>}
           </button>
         ))}
         <div className="ord-btns">
@@ -618,10 +665,30 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
         </div>
       </div>
     );
+    const notes = (
+      <>
+        {gone > 0 && (
+          <div className="pf-note" role="status">
+            <Icon name="info" />
+            <span>초안에 담았던 프로젝트 <b>{gone}개</b>가 지워져서 초안에서 뺐어요.</span>
+            <button className="pf-note-x" aria-label="안내 닫기" onClick={() => setGone(0)}><Icon name="x" /></button>
+          </div>
+        )}
+        {stalled.length > 0 && !progress && (
+          <div className="pf-note warm" role="status">
+            <Icon name="sparkle" />
+            <span>AI 초안을 쓰다 멈춘 프로젝트가 <b>{stalled.length}개</b> 있어요. 지금은 기록 문장으로 채워 둔 상태예요.</span>
+            <button className="btn sm" onClick={() => setStalled([])}>이대로 둘게요</button>
+            <button className="btn sm primary" onClick={() => void resumeStalled()}>마저 쓰기</button>
+          </div>
+        )}
+      </>
+    );
     if (cur === PROFILE || !sources[cur]) {
       return (
         <>
           {head}
+          {notes}
           <div className="draft-grid">
             {orderList()}
             {profileEditor()}
@@ -656,11 +723,25 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
     return (
       <>
         {head}
+        {notes}
         <div className="draft-grid">
           {orderList()}
           <div className={"card panel edit-card" + (flash ? " flash" : "")}>
             <h3 className="edit-title"><span className="ord-no">{pad(pos + 1)}</span>{s.title}</h3>
             <div className="edit-meta">{period(s)} · <b className="ord-pos">{info.label} · 포트폴리오 {pageNo} · {pos + 1}/{order.length}번째 프로젝트</b></div>
+            {changed(cur) && (
+              <div className="pf-changed" role="status">
+                <span className="pf-changed-ico" aria-hidden="true"><Icon name="refresh" /></span>
+                <div className="pf-changed-t">
+                  <b>초안을 만든 뒤 이 프로젝트 기록이 바뀌었어요</b>
+                  <small>지금 글은 그대로예요. 바뀐 기록으로 다시 쓰면 직접 고친 칸은 남겨 둬요.</small>
+                </div>
+                <div className="pf-changed-a">
+                  <button className="btn sm" onClick={() => keepBasis(cur)}>그대로 둘게요</button>
+                  <button className="btn sm primary" disabled={drafting} onClick={() => redraft(cur)}>{drafting ? <><span className="spinner" />쓰는 중…</> : "바뀐 기록으로 다시 쓰기"}</button>
+                </div>
+              </div>
+            )}
             {legacy.has(cur) && (
               <div className="need-box" style={{ marginBottom: 8 }}>
                 <span><b>예전에 만든 초안이에요.</b> 지금 구성(상세형 목표·의사결정, 간단형 배운 점 등)으로 기록을 더 활용하려면 <b>초안 다시 만들기</b>를 눌러 주세요. 직접 고친 항목은 그대로 둬요.</span>
@@ -798,12 +879,12 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
         <div className="crumb"><b>RE:Cord</b> &nbsp;›&nbsp; 포트폴리오 만들기</div>
         <div className="stepper">
           {L.map((t, i) => {
-            const k = (i + 1) as Step, cls = k < step ? "done" : k === step ? "cur" : "";
+            const k = (i + 1) as Step, cls = welcome ? (built && k < 3 ? "done" : "") : k < step ? "done" : k === step ? "cur" : "";
             return (
               <span key={t} style={{ display: "contents" }}>
                 {i > 0 && <span className="step-line" />}
                 <a className={"step " + cls} href={`?step=${k}`} aria-current={k === step ? "step" : undefined}
-                  onClick={(e) => { e.preventDefault(); if (canGo(k)) setStep(k); else toast("먼저 담을 프로젝트를 골라 주세요"); }}>
+                  onClick={(e) => { e.preventDefault(); if (canGo(k)) { setWelcome(false); setStep(k); } else toast("먼저 담을 프로젝트를 골라 주세요"); }}>
                   <span className="n">{k < step ? <Icon name="check" /> : k}</span>{t}
                 </a>
               </span>
@@ -813,9 +894,22 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, u
         <span style={{ width: 120 }} />
       </div>
 
-      {step === 1 && step1()}
-      {step === 2 && step2()}
-      {step === 3 && (tpl.type === "altform" ? step3Alt() : step3Project())}
+      {welcome ? (
+        <ResumeCard
+          template={TEMPLATES[type].name}
+          variant={tpl.type === "portfolio" ? VARIANT_INFO[variant].label : null}
+          titles={order.map((pid) => sources[pid].title)}
+          updatedAt={initial.updated_at}
+          gone={gone}
+          stalled={stalled.length}
+          onContinue={() => { setWelcome(false); setStep(3); }}
+          onRestart={() => { setWelcome(false); setStep(1); }}
+        />
+      ) : <>
+        {step === 1 && step1()}
+        {step === 2 && step2()}
+        {step === 3 && (tpl.type === "altform" ? step3Alt() : step3Project())}
+      </>}
       {progressOverlay()}
 
       {preview && (

@@ -32,6 +32,8 @@ export type ProjectContent = Partial<Record<SecKey, string>> & {
   evidence?: string[];
   cover?: string;
   _src?: Partial<Record<SecKey, Origin>>;
+  /** 초안을 만들 때의 기록 지문 (place.ts basisOf). 지금 기록과 다르면 '기록이 바뀌었어요' (D107) */
+  _basis?: string;
 };
 export type ContentMap = Record<string, ProjectContent>;
 export const META = "_meta";
