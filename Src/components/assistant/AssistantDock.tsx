@@ -2,7 +2,7 @@
 
 // 마스코트 채팅 (베타, D113): 오른쪽 아래 마스코트를 누르면 채팅 창이 열린다.
 //   답은 내 프로젝트·기록·포트폴리오를 바탕으로. 화면을 바꾸는 제안은 [적용]을 눌러야 실행된다.
-//   하루 대화 3개 · 대화당 질문 10개. 대화는 화면을 옮겨도(같은 탭) 이어진다.
+//   하루 대화 하나 · 질문 10개(서버가 센다). 대화는 화면을 옮겨도(같은 탭) 이어진다.
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -33,13 +33,15 @@ export function AssistantDock() {
   const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState<number | null>(null);
   const [usedConvs, setUsedConvs] = useState<string[]>([]);
+  const [turnsLeft, setTurnsLeft] = useState(TURNS);
   const [err, setErr] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!open || left !== null) return;
-    assistantQuota().then((q) => { setLeft(q.left); setUsedConvs(q.convs); }).catch(() => setLeft(0));
+    // 하루 대화 하나 · 질문 10개 (D113): 질문 수는 서버가 센다. 오늘 이미 시작한 대화가 있으면 그 대화를 잇는다
+    assistantQuota().then((q) => { setLeft(q.left); setUsedConvs(q.convs); if (q.convs[0]) setConv(q.convs[0]); setTurnsLeft(q.turnsLeft); }).catch(() => setLeft(0));
   }, [open, left]);
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); }, [msgs, busy]);
   useEffect(() => { if (open) setTimeout(() => box.current?.focus(), 120); }, [open]);
@@ -49,10 +51,9 @@ export function AssistantDock() {
     return () => document.removeEventListener("keydown", esc);
   }, [open]);
 
-  const asked = msgs.filter((m) => m.role === "user").length;
   const started = usedConvs.includes(conv);
   const outOfConvs = left !== null && left <= 0 && !started;
-  const outOfTurns = asked >= TURNS;
+  const outOfTurns = turnsLeft <= 0;
 
   async function send(text: string) {
     const q = text.trim();
@@ -66,9 +67,9 @@ export function AssistantDock() {
     if (!r.ok) { setErr(r.message); setMsgs(history.slice(0, -1)); setInput(q); return; }
     setMsgs([...history, { role: "assistant", text: r.reply, actions: r.actions }]);
     setLeft(r.left);
+    setTurnsLeft(r.turnsLeft);
     if (!started) setUsedConvs((c) => [...c, conv]);
   }
-  function fresh() { setConv(newId()); setMsgs([]); setErr(null); setInput(""); }
   function mark(mi: number, ai: number, state: "done" | "skip" | "busy") {
     setMsgs((m) => m.map((x, i) => (i !== mi ? x : { ...x, actions: x.actions?.map((a, j) => (j === ai ? { ...a, state } : a)) })));
   }
@@ -98,9 +99,8 @@ export function AssistantDock() {
           <header className="ast-head">
             <div className="ast-who">
               <b>RE:Cord 도우미</b><span className="ast-beta">BETA</span>
-              <small>{left === null ? " " : started ? `이 대화 질문 ${Math.max(0, TURNS - asked)}개 남음` : `오늘 남은 대화 ${left}/3`}</small>
+              <small>{left === null ? " " : `오늘 남은 질문 ${turnsLeft}/${TURNS}`}</small>
             </div>
-            {msgs.length > 0 && <button className="ast-new" onClick={fresh} disabled={busy} title={left === 0 ? "오늘 대화를 다 썼어요" : "새 대화 시작 (대화 1개를 써요)"}>새 대화</button>}
             <button className="ast-x" onClick={() => setOpen(false)} aria-label="닫기"><Icon name="x" /></button>
           </header>
 
@@ -140,8 +140,7 @@ export function AssistantDock() {
           </div>
 
           <form className="ast-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-            {outOfConvs ? <p className="ast-limit">오늘은 대화 3개를 다 썼어요. 내일 다시 이야기해요.</p>
-              : outOfTurns ? <p className="ast-limit">이 대화의 질문 10개를 다 썼어요. {left ? <button type="button" onClick={fresh}>새 대화 열기</button> : "내일 다시 이야기해요."}</p>
+            {outOfConvs || outOfTurns ? <p className="ast-limit">오늘 질문 {TURNS}개를 다 썼어요. 내일 다시 이야기해요.</p>
               : (
                 <>
                   <textarea ref={box} rows={1} value={input} placeholder="무엇이든 물어보세요" maxLength={1000}

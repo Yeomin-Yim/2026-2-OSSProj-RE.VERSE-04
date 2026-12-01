@@ -11,7 +11,10 @@ import { pickOverview } from "../projects/projects";
  *   alt         : 대체서식 {rows, head, oath, checklist}
  *   draft       : AI 초안 원본 {project_id: {simple:{칸:{text,sids}}, detailed:{…}}} (portfolio-ai.ts, D058. 예전 초안은 {problem, role, result})
  */
-export interface AltForm { rows: AltRow[]; head: { track: string; unit: string }; oath: boolean; checklist: boolean[] }
+/** 학력정보 (D114): 해당하는 칸을 고르고 날짜를 적는다 (YYYY-MM-DD) */
+export interface AltEdu { foreign: boolean; foreignIn: string; foreignOut: string; ged: boolean; gedDate: string; abroad: boolean; abroadIn: string; abroadOut: string }
+/** school·year 는 서식 제목·서약 받는 곳에 들어간다 (D114: 동국대 전용 → 대학 이름·학년도를 학생이 고침) */
+export interface AltForm { rows: AltRow[]; head: { track: string; unit: string }; oath: boolean; checklist: boolean[]; school?: string; year?: string; edu?: AltEdu }
 
 export interface Portfolio {
   id: string | null;

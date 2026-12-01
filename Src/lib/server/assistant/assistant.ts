@@ -8,7 +8,7 @@ import { callJson } from "../openai.ts";
 import { listProjects, listRecords, toProjectTags } from "../projects/projects";
 import { getPortfolio, listOverviews } from "../student/portfolio";
 
-export const ASSIST_CONVS = 3;
+export const ASSIST_CONVS = 1;
 export const ASSIST_TURNS = 10;
 const kstDay = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
 
@@ -17,25 +17,29 @@ export type AssistAction =
   | { kind: "note"; label: string; title: string; body: string; project_id: string }
   | { kind: "section"; label: string; project_id: string; section: string; text: string }
   | { kind: "go"; label: string; href: string };
-export interface Quota { day: string; convs: string[] }
+export interface Quota { day: string; convs: string[]; turns?: number }
 
-export async function readQuota(db: Db, userId: string): Promise<{ used: number; left: number; convs: string[] }> {
+export async function readQuota(db: Db, userId: string): Promise<{ used: number; left: number; convs: string[]; turnsLeft: number }> {
   const { data } = await db.from("profiles").select("ui_state").eq("id", userId).maybeSingle();
   const q = ((data?.ui_state ?? {}) as { assistant?: Quota }).assistant;
-  const convs = q?.day === kstDay() ? q.convs : [];
-  return { used: convs.length, left: Math.max(0, ASSIST_CONVS - convs.length), convs };
+  const today = q?.day === kstDay();
+  const convs = today ? q!.convs : [];
+  return { used: convs.length, left: Math.max(0, ASSIST_CONVS - convs.length), convs, turnsLeft: Math.max(0, ASSIST_TURNS - (today ? q!.turns ?? 0 : 0)) };
 }
 
-async function useConversation(db: Db, userId: string, convId: string) {
+/** 하루 대화 ASSIST_CONVS 개 · 하루 질문 ASSIST_TURNS 개를 서버에서 센다 (화면을 새로 열어도 줄지 않게) */
+async function useConversation(db: Db, userId: string, convId: string): Promise<{ used: number; turns: number }> {
   const { data } = await db.from("profiles").select("ui_state").eq("id", userId).maybeSingle();
   const state = (data?.ui_state ?? {}) as Record<string, unknown>;
   const q = state.assistant as Quota | undefined;
-  const convs = q?.day === kstDay() ? q.convs : [];
-  if (convs.includes(convId)) return convs.length;
-  if (convs.length >= ASSIST_CONVS) throw new Error(`오늘은 대화 ${ASSIST_CONVS}개를 다 썼어요. 내일 다시 이야기해요.`);
-  const next = [...convs, convId];
-  await db.from("profiles").update({ ui_state: { ...state, assistant: { day: kstDay(), convs: next } } }).eq("id", userId);
-  return next.length;
+  const today = q?.day === kstDay();
+  const convs = today ? q!.convs : [];
+  const turns = today ? q!.turns ?? 0 : 0;
+  if (!convs.includes(convId) && convs.length >= ASSIST_CONVS) throw new Error("오늘 대화를 다 썼어요. 내일 다시 이야기해요.");
+  if (turns >= ASSIST_TURNS) throw new Error(`오늘 질문 ${ASSIST_TURNS}개를 다 썼어요. 내일 다시 이야기해요.`);
+  const next = convs.includes(convId) ? convs : [...convs, convId];
+  await db.from("profiles").update({ ui_state: { ...state, assistant: { day: kstDay(), convs: next, turns: turns + 1 } } }).eq("id", userId);
+  return { used: next.length, turns: turns + 1 };
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
@@ -89,7 +93,7 @@ export async function chat(db: Db, userId: string, convId: string, history: Chat
   const asked = history.filter((m) => m.role === "user").length;
   if (!asked || history[history.length - 1]?.role !== "user") throw new Error("질문이 비어 있어요.");
   if (asked > ASSIST_TURNS) throw new Error(`한 대화에서는 질문 ${ASSIST_TURNS}개까지예요. 새 대화를 열어 주세요.`);
-  const used = await useConversation(db, userId, convId);
+  const { used, turns } = await useConversation(db, userId, convId);
   const { text: ctx, ids } = await studentContext(db, page);
   const onPortfolio = page.path.startsWith("/portfolio");
   // 지금 화면에 보이는 형식의 칸만 쓰게 한다 (간단형 화면에서 상세형 칸을 고치면 보이지 않는다)
@@ -129,5 +133,5 @@ ${history.slice(-12).map((m) => `${m.role === "user" ? "학생" : "도우미"}: 
     if (a.kind === "go" && (PAGES.includes(a.href) || (a.href.startsWith("/projects/") && ids.has(a.href.slice(10))))) return [{ kind: "go", label: label || "이동", href: a.href }];
     return [];
   }).slice(0, 3);
-  return { reply: json.reply.trim(), actions, left: Math.max(0, ASSIST_CONVS - used), turnsLeft: ASSIST_TURNS - asked };
+  return { reply: json.reply.trim(), actions, left: Math.max(0, ASSIST_CONVS - used), turnsLeft: Math.max(0, ASSIST_TURNS - turns) };
 }

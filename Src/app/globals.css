@@ -1846,3 +1846,18 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
   .imp-float{right:12px}
 }
 @media (prefers-reduced-motion:reduce){.ast,.ast-typing i{animation:none}}
+
+/* ───────── 대체서식 공통 틀 (D114) ───────── */
+.af-warnline{margin:0 0 14px;padding:9px 12px;border-left:4px solid #D92D20;background:#FEF3F2;color:#B42318;font-size:12.5px;font-weight:800;line-height:1.55}
+.af-meta-in{display:flex;gap:10px;justify-content:center;margin:0 0 4px}
+.af-meta-in label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--sub)}
+.af-meta-in .af-in{width:auto}
+.af-meta-in label:first-child .af-in{width:72px;text-align:center}
+.af-meta-in label:last-child .af-in{width:180px}
+.af-title small{display:block;margin-bottom:6px;font-size:14px;font-weight:700;color:#555;letter-spacing:0}
+.af-strong{color:#B42318;font-weight:800}
+.af-box p.af-strong{font-size:12px}
+.af-chk{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.af-chk input{width:15px;height:15px;accent-color:var(--primary)}
+.af-edu .af-date-in{width:100%;max-width:170px;margin:0 auto;display:block;text-align:center}
+@media print{.af-warnline{border-left-color:#B42318}}

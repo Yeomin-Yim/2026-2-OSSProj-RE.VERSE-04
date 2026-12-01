@@ -3,7 +3,7 @@
 
 import { Icon } from "@/components/ui/Icon";
 import { TEMPLATES, type AltRow } from "@/lib/core/index.ts";
-import type { AltForm } from "@/lib/server/student/portfolio";
+import type { AltEdu, AltForm } from "@/lib/server/student/portfolio";
 import { altWarnings, originClass, ORIGIN_LABEL, type Origin } from "./compose";
 
 /** 대체서식 한 행 + 활동내용 출처 (jsonb 라 서버 변경 없이 같이 저장된다) */
@@ -11,8 +11,15 @@ export type AltRowX = AltRow & { src?: Origin };
 
 const CIRC = ["①", "②", "③", "④", "⑤", "⑥", "⑦"];
 
-export function AltSheet({ alt, name, edit, onHead, onRow, onDel, onAdd, onOath, onFill, canFill, onAi, aiBusy = [] }: {
+const NO_EDU: AltEdu = { foreign: false, foreignIn: "", foreignOut: "", ged: false, gedDate: "", abroad: false, abroadIn: "", abroadOut: "" };
+const nextYear = () => String(new Date().getFullYear() + 1);
+
+export function AltSheet({ alt, name, edit, onHead, onRow, onDel, onAdd, onOath, onFill, canFill, onAi, aiBusy = [], onMeta, onEdu }: {
   alt: AltForm; name: string; edit: boolean;
+  /** 대학 이름 · 학년도 (D114) */
+  onMeta?: (k: "school" | "year", v: string) => void;
+  /** 학력정보 (D114) */
+  onEdu?: (next: AltEdu) => void;
   /** ✦ AI로 쓰기 (D110) · 쓰는 중인 행 번호 */
   onAi?: (i: number) => void;
   aiBusy?: number[];
@@ -29,27 +36,46 @@ export function AltSheet({ alt, name, edit, onHead, onRow, onDel, onAdd, onOath,
   const cols = t.columns!;
   const oath = alt.oath ? "☑" : "☐";
   const band = (s: string) => <div className="af-band">{s}</div>;
+  const school = (alt.school ?? "").trim(), year = (alt.year ?? "").trim() || nextYear();
+  const edu = { ...NO_EDU, ...(alt.edu ?? {}) };
+  const setEdu = (patch: Partial<AltEdu>) => onEdu?.({ ...edu, ...patch });
+  // 날짜: 편집은 달력 칸, 인쇄는 "2026년 03월 02일"
+  const date = (k: "foreignIn" | "foreignOut" | "gedDate" | "abroadIn" | "abroadOut") => {
+    if (edit) return <input type="date" className="af-in af-date-in" value={edu[k]} onChange={(e) => setEdu({ [k]: e.target.value })} aria-label="날짜" />;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(edu[k]);
+    return m ? `${m[1]}년 ${m[2]}월 ${m[3]}일` : <>년 &nbsp;&nbsp; 월 &nbsp;&nbsp; 일</>;
+  };
+  const chk = (k: "foreign" | "ged" | "abroad", label: string) => edit
+    ? <label className="af-chk"><input type="checkbox" checked={edu[k]} onChange={(e) => setEdu({ [k]: e.target.checked })} />{label}</label>
+    : <>{edu[k] ? "☑" : "☐"} {label}</>;
   const head = (k: "track" | "unit", ph: string) =>
     edit ? <input className="af-in" value={alt.head[k]} placeholder={ph} onChange={(e) => onHead?.(k, e.target.value)} /> : alt.head[k] || " ";
   return (
     <div className="af-sheet">
-      <div className="af-top"><span>2027학년도 동국대학교 수시모집 학교생활기록부 대체 서식</span><span className="af-logo">동국대학교<small>dongguk university</small></span></div>
-      <h1 className="af-title">학교생활기록부 대체 서식(선택)</h1>
+      {/* 대학마다 틀은 거의 같다: 동국대 띠를 없애고 대학 이름·학년도는 학생이 적는다 (D114) */}
+      <p className="af-warnline">※ 본 서식은 참고용이며, 원서접수 시 온라인 입력 후 출력하여 제출합니다. 지원 대학의 모집요강 양식을 꼭 확인하세요.</p>
+      {edit ? (
+        <div className="af-meta-in no-print">
+          <label><span>학년도</span><input className="af-in" value={alt.year ?? ""} placeholder={nextYear()} maxLength={4} inputMode="numeric" onChange={(e) => onMeta?.("year", e.target.value.replace(/\D/g, ""))} /></label>
+          <label><span>대학</span><input className="af-in" value={alt.school ?? ""} placeholder="OO대학교" maxLength={30} onChange={(e) => onMeta?.("school", e.target.value)} /></label>
+        </div>
+      ) : null}
+      <h1 className="af-title"><small>{year}학년도 {school || "OO대학교"} 수시모집</small>학교생활기록부 대체 서식(선택)</h1>
       <table className="af-head"><tbody>
-        <tr><th>전 형 명</th><td>{head("track", "예: 학생부종합(Do Dream)")}</td><th>모집단위</th><td>{head("unit", "예: 산업디자인학과")}</td></tr>
+        <tr><th>전 형 명</th><td>{head("track", "예: 학생부종합(○○전형)")}</td><th>모집단위</th><td>{head("unit", "예: 산업디자인학과")}</td></tr>
         <tr><th>성 &nbsp; 명</th><td><i className="af-blind">{name} ( 평가 시 해당정보 블라인드 )</i></td><th>수험번호</th><td><i className="af-blind">( 평가 시 해당정보 블라인드 )</i></td></tr>
       </tbody></table>
       {band("학력정보")}
       <table className="af-edu"><tbody>
-        <tr><td colSpan={4} className="chk">☐ 외국소재 고등학교 졸업(예정)자 및 국내 학력인정 외국교육기관 졸업(예정)자</td></tr>
-        <tr><th>고교 입학일</th><td>년 &nbsp;&nbsp; 월 &nbsp;&nbsp; 일</td><th>고교 졸업일</th><td>년 &nbsp;&nbsp; 월 &nbsp;&nbsp; 일</td></tr>
-        <tr><td colSpan={4} className="chk">☐ 검정고시 합격자</td></tr>
-        <tr><th>합격일</th><td colSpan={3}>년 &nbsp;&nbsp; 월 &nbsp;&nbsp; 일</td></tr>
-        <tr><td colSpan={4} className="chk">☐ 국내 고등학교 졸업(예정)자 중 국외 고교 재학 경험이 있는 자 (1학기 이상)</td></tr>
-        <tr><th>고교 입학일</th><td>년 &nbsp;&nbsp; 월 &nbsp;&nbsp; 일</td><th>고교 졸업일</th><td>년 &nbsp;&nbsp; 월 &nbsp;&nbsp; 일</td></tr>
+        <tr><td colSpan={4} className="chk">{chk("foreign", "외국소재 고등학교 졸업(예정)자 및 국내 학력인정 외국교육기관 졸업(예정)자")}</td></tr>
+        <tr><th>고교 입학일</th><td>{date("foreignIn")}</td><th>고교 졸업일</th><td>{date("foreignOut")}</td></tr>
+        <tr><td colSpan={4} className="chk">{chk("ged", "검정고시 합격자")}</td></tr>
+        <tr><th>합격일</th><td colSpan={3}>{date("gedDate")}</td></tr>
+        <tr><td colSpan={4} className="chk">{chk("abroad", "국내 고등학교 졸업(예정)자 중 국외 고교 재학 경험이 있는 자 (1학기 이상)")}</td></tr>
+        <tr><th>고교 입학일</th><td>{date("abroadIn")}</td><th>고교 졸업일</th><td>{date("abroadOut")}</td></tr>
       </tbody></table>
       {band("작성 유의사항")}
-      <div className="af-box">{(t.rules ?? []).map((r, i) => <p key={i}>{CIRC[i]} {r}</p>)}</div>
+      <div className="af-box">{(t.rules ?? []).map((r, i) => <p key={i} className={/참고용/.test(r) ? "af-strong" : undefined}>{CIRC[i]} {r}</p>)}</div>
       {band("목록표 및 증빙자료 작성방법")}
       <div className="af-box small">
         <p>[증빙자료 목록표] 증빙자료 목록이 5건 이상일 경우, 연번을 추가하여 작성가능</p>
@@ -99,7 +125,7 @@ export function AltSheet({ alt, name, edit, onHead, onRow, onDel, onAdd, onOath,
         </div>
       )}
       <p className="af-attach">※ 첨부 : 증빙자료 총 ( &nbsp;&nbsp;&nbsp;&nbsp; )페이지(단면 기준 10매 이내)</p>
-      <div className="af-foot">■ 유의사항<br />※ <mark>본 서식은 참고용이며, 원서접수 시 온라인 입력 후 출력 제출하여야 합니다.</mark><br />※ 증빙자료 목록표 뒷장에 증빙자료(A4 단면 10매 이내)를 첨부하여 제출</div>
+      <div className="af-foot">■ 유의사항<br />※ <b className="af-strong">본 서식은 참고용이며, 원서접수 시 온라인 입력 후 출력 제출하여야 합니다.</b><br />※ 증빙자료 목록표 뒷장에 증빙자료(A4 단면 10매 이내)를 첨부하여 제출</div>
       {band("지원자 확인 서약")}
       <div className="af-oath">
         <p>
@@ -107,7 +133,7 @@ export function AltSheet({ alt, name, edit, onHead, onRow, onDel, onAdd, onOath,
           {edit ? <label className="af-agree"><input type="checkbox" checked={alt.oath} onChange={(e) => onOath?.(e.target.checked)} /> 동의</label> : `(동의 ${oath})`}
         </p>
         <p className="af-date">{new Date().getFullYear()}년 OO월 OO일 &nbsp;&nbsp;&nbsp; 지원자 확인 완료 {oath}</p>
-        <p className="af-to">동 국 대 학 교 총 장 귀하</p>
+        <p className="af-to">{(school || "OO대학교").split("").join(" ")} 총 장 귀하</p>
       </div>
     </div>
   );

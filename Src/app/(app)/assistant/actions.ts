@@ -9,8 +9,8 @@ import { revalidatePath } from "next/cache";
 
 export async function assistantQuota() {
   const { supabase, userId } = await requireUser();
-  const q = await readQuota(supabase, userId).catch(() => ({ used: 0, left: 0, convs: [] as string[] }));
-  return { left: q.left, convs: q.convs };
+  const q = await readQuota(supabase, userId).catch(() => ({ used: 0, left: 0, convs: [] as string[], turnsLeft: 0 }));
+  return { left: q.left, convs: q.convs, turnsLeft: q.turnsLeft };
 }
 
 export async function assistantChat(convId: string, history: ChatMsg[], page: { path: string; projectId?: string | null; variant?: "simple" | "detailed" | null }):

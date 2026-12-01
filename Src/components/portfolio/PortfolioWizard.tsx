@@ -881,7 +881,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     return (
       <>
         <div className="page-head">
-          <div><h1 className="title">{t.name}</h1><p className="subtitle">동국대학교 2027학년도 수시모집 서식 디자인 그대로 · 칸에 바로 입력하고 미리보기로 인쇄해요.</p></div>
+          <div><h1 className="title">{t.name}</h1><p className="subtitle">대학마다 거의 같은 공통 틀이에요 · 지원할 대학 이름과 학년도를 맨 위에 적어요.</p></div>
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>{saveBadge}<button className="btn primary" onClick={() => setPreview(true)}><Icon name="eye" /> 미리보기 / 인쇄</button></div>
         </div>
         <Notice type="form" />
@@ -898,6 +898,8 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
         </div>
         <AltSheet alt={alt} name={userName} edit
           onHead={(k, v) => setAltNext({ ...alt, head: { ...alt.head, [k]: v } })}
+          onMeta={(k, v) => setAltNext({ ...alt, [k]: v })}
+          onEdu={(edu) => setAltNext({ ...alt, edu })}
           onRow={(i, k, v) => setAltNext({ ...alt, rows: rows.map((r, j) => (j === i ? { ...r, [k]: v, ...(k === "content" ? { src: "edited" } : {}) } : r)) as AltRow[] })}
           onDel={(i) => setAltNext({ ...alt, rows: alt.rows.filter((_, j) => j !== i) })}
           onAdd={() => alt.rows.length < (t.maxRows ?? 10) && setAltNext({ ...alt, rows: [...alt.rows, emptyAltRow()] })}
