@@ -3,7 +3,7 @@
 // 포트폴리오 편집 오른쪽 칸: 대표 결과물 (D111)
 //   전에는 '핵심 증빙자료'(모든 기록 체크) + '참고할 기록'(날짜순 목록)이라 무엇을 골라야 할지 알 수 없었다.
 //   프로젝트 관리에서 '결과물로 표시'한 자료만 카드로 보여 주고, 켜 둔 것이 포트폴리오 증빙에 들어간다.
-//   다른 자료·기록 원문은 접어 두고 필요할 때만 연다.
+//   이 프로젝트의 다른 자료(회고·사진·링크 전부)는 '다른 자료도 넣기'에 접어 둔다.
 
 import Link from "next/link";
 import { kindLabel, ymd } from "@/components/projects/format";
@@ -15,14 +15,13 @@ interface Props {
   pid: string;
   files: FileInfo[];
   chosen: string[];
-  records: { id: string; title: string; text: string }[];
   onToggle: (fid: string) => void;
   onView: (fid: string) => void;
 }
 
 const fileIcon = (f: FileInfo) => (f.kind === "photo" ? "image" : f.kind === "link" ? "link" : f.kind === "memo" ? "pen" : "file");
 
-export function ResultPanel({ pid, files, chosen, records, onToggle, onView }: Props) {
+export function ResultPanel({ pid, files, chosen, onToggle, onView }: Props) {
   const results = files.filter((f) => f.is_result);
   const others = files.filter((f) => !f.is_result);
   const otherOn = others.filter((f) => chosen.includes(f.id)).length;
@@ -78,16 +77,6 @@ export function ResultPanel({ pid, files, chosen, records, onToggle, onView }: P
                 </label>
                 <button type="button" className="icon-btn" aria-label={`${f.title} 보기`} onClick={() => onView(f.id)}><Icon name="eye" /></button>
               </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {records.length > 0 && (
-        <details className="rp-more">
-          <summary>기록 원문 보기 <small>{records.length}개</small></summary>
-          <ul className="rp-mini">
-            {records.map((r) => (
-              <li key={r.id}><button type="button" className="rp-rec" onClick={() => onView(r.id)}><Icon name="file" />{r.title}</button></li>
             ))}
           </ul>
         </details>

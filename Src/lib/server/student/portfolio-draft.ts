@@ -17,7 +17,8 @@ const OVERVIEW_LABEL: Record<string, string> = { role: "역할", activity: "활�
  * 둘 다 결과는 같은 형식·같은 근거 검증을 거친다.
  */
 export type DraftMode = "star" | "classic";
-const DRAFT_MODE: DraftMode = process.env.PORTFOLIO_DRAFT_MODE === "classic" ? "classic" : "star";
+// 기본은 한 번에 쓰기(classic). STAR 두 단계는 비교해 보니 더 느리고 낫지 않아 꺼 둔다 (D112). PORTFOLIO_DRAFT_MODE=star 로 켤 수 있다
+const DRAFT_MODE: DraftMode = process.env.PORTFOLIO_DRAFT_MODE === "star" ? "star" : "classic";
 const STAR_EFFORT = (process.env.PORTFOLIO_STAR_EFFORT as "none" | "low" | "medium" | undefined) ?? "low";
 
 /** 초안을 만들어 portfolios.draft[projectId] 에 저장하고 돌려준다 */

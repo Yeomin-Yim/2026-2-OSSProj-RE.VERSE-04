@@ -549,7 +549,6 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
           <button className="btn" onClick={() => move(1)} disabled={isP || order.indexOf(cur) === order.length - 1}><Icon name="down" /> 아래로</button>
         </div>
         <button className="btn sm block" onClick={() => setStep(2)}>프로젝트 다시 고르기</button>
-        <div className="ord-note">A4 가로 · {variant === "simple" ? "표지(짧은 소개) → 프로젝트 목록 → 프로젝트당 1쪽 → 성장 요약" : "표지 → 학생 소개 → 목차 → 프로젝트 사례(내용에 따라 1~4쪽) → 종합 성장 분석 → 주요 증빙자료"} 순서로 만들어져요.</div>
       </div>
     );
   }
@@ -685,7 +684,6 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
           <dl className="info-dl">
             <dt>프로젝트명</dt><dd>{s.title}</dd>
             <dt>활동 기간</dt><dd>{period(s)}</dd>
-            <dd className="hint" style={{ gridColumn: "1/-1" }}>이름·기간은 <Link href={`/projects/${pid}`}>프로젝트 관리</Link>에서 고치면 여기에도 반영돼요.</dd>
           </dl>
         </div>
       </div>
@@ -731,26 +729,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
           <div className="draft-grid">
             {orderList()}
             {profileEditor()}
-            <div className="col-right"><div className="card panel">
-              <div className="right-title" style={{ color: "var(--text)" }}><Icon name="info" /> 문서 구성 (A4 가로 · {VARIANT_INFO[variant].label})</div>
-              {variant === "simple" ? (
-                <ol className="hint" style={{ margin: "6px 0 0", paddingLeft: 18, lineHeight: 1.8 }}>
-                  <li>표지 — 한 줄 소개 · 이름 · 짧은 소개(나의 소개 앞 두 문장) · 관심 분야</li>
-                  <li>프로젝트 목록 — 한 줄 소개 · 역할 · 쪽</li>
-                  <li>프로젝트당 1쪽 — 개요·역할·과정 | 대표 결과물·성과·배운 점</li>
-                  <li>성장 요약 — 반복된 키워드 · 배운 점</li>
-                </ol>
-              ) : (
-                <ol className="hint" style={{ margin: "6px 0 0", paddingLeft: 18, lineHeight: 1.8 }}>
-                  <li>표지 — 한 줄 소개 · 이름 · 관심 분야 · 대표 이미지</li>
-                  <li>학생 소개 — 나의 소개 · 탐구 주제 · 대표 역량</li>
-                  <li>프로젝트 목차 — 기간 · 분야 · 나의 역할 · 쪽</li>
-                  <li>프로젝트 사례 — OVERVIEW / RESEARCH &amp; PROCESS / OUTCOME &amp; REFLECTION</li>
-                  <li>종합 성장 분석 — 키워드 · 성찰 · 앞으로의 방향</li>
-                  <li>주요 증빙자료 — 사진 · 문서 · 링크</li>
-                </ol>
-              )}
-            </div></div>
+            <div className="col-right" />
           </div>
         </>
       );
@@ -811,7 +790,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
             {prompts([["portfolio-project", [s]]], true)}
           </div>
           <div className="col-right"><div className="card panel">
-            <ResultPanel pid={cur} files={filesOf[cur] ?? []} chosen={content[cur]?.evidence ?? []} records={s.records}
+            <ResultPanel pid={cur} files={filesOf[cur] ?? []} chosen={content[cur]?.evidence ?? []}
               onToggle={(fid) => { const ch = content[cur]?.evidence ?? []; setField(cur, { evidence: ch.includes(fid) ? ch.filter((x) => x !== fid) : [...ch, fid] }); }}
               onView={(fid) => { const r = s.records.find((x) => x.id === fid); if (r) setViewRecord({ title: r.title, text: r.text }); }} />
           </div></div>
