@@ -7,7 +7,8 @@ export function resumableEndpoint(uploadUrl: string) {
   if (url.hostname.endsWith(".supabase.co") && !url.hostname.endsWith(".storage.supabase.co")) {
     url.hostname = url.hostname.replace(/\.supabase\.co$/, ".storage.supabase.co");
   }
-  return `${url.origin}/storage/v1/upload/resumable`;
+  // 서명된 업로드 토큰(x-signature)은 /sign 경로에서만 받는다. 일반 경로는 로그인 JWT를 요구해 "Invalid Compact JWS"로 거절된다 (D132)
+  return `${url.origin}/storage/v1/upload/resumable/sign`;
 }
 
 /** Direct-to-Storage TUS: 6MiB chunks, retry and resume for the same signed path. */

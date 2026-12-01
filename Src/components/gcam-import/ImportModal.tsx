@@ -170,7 +170,7 @@ export function ImportModal({ onClose }: Props) {
         const file = files[i];
         const key = list[i].key;
         if (!/\.pdf$/i.test(file.name) || file.size === 0 || file.size > MAX_BYTES) {
-          patchBatch(key, { status: "error", message: file.size > MAX_BYTES ? "200MB보다 큰 파일이에요" : "PDF 파일만 올릴 수 있어요" });
+          patchBatch(key, { status: "error", message: file.size > MAX_BYTES ? "50MB보다 커요. 파일 하나당 50MB까지 올릴 수 있어요" : "PDF 파일만 올릴 수 있어요" });
           continue;
         }
         patchBatch(key, { status: "uploading", message: "파일을 준비하고 있어요" });
@@ -204,7 +204,7 @@ export function ImportModal({ onClose }: Props) {
     setFileError(null);
     if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return setFileError("PDF 파일만 가져올 수 있어요.");
     if (file.size === 0) return setFileError("빈 파일이에요.");
-    if (file.size > MAX_BYTES) return setFileError(`200MB까지 올릴 수 있어요. (이 파일은 ${(file.size / 1024 / 1024).toFixed(1)}MB)`);
+    if (file.size > MAX_BYTES) return setFileError(`파일 하나당 50MB까지 올릴 수 있어요. (이 파일은 ${(file.size / 1024 / 1024).toFixed(1)}MB)`);
 
     setPhase({ k: "uploading", fileName: file.name });
     try {
@@ -297,7 +297,7 @@ export function ImportModal({ onClose }: Props) {
           <button type="button" className="imp-drop" onClick={() => fileInput.current?.click()}>
             <Icon name="upload" />
             <b>PDF 파일 고르기 · 여러 개 가능</b>
-            <small>또는 여기로 끌어다 놓기 · {MAX_PAGES}쪽 · 파일당 200MB까지</small>
+            <small>또는 여기로 끌어다 놓기 · {MAX_PAGES}쪽 · 파일 하나당 50MB까지</small>
           </button>
           <input
             ref={fileInput}

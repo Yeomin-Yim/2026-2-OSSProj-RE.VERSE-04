@@ -16,7 +16,7 @@ PDF는 글자 없이 이미지로만 되어 있어서, OpenAI로 글자를 읽�
 
 학생이 기다리지 않도록 읽기·묶기는 서버가 끝까지 한다. 화면은 진행률만 본다.
 
-1. `startImport` → 서명된 경로로 PDF TUS 재개형 업로드 (파일당 200MiB, 여러 파일 선택 가능)
+1. `startImport` → 서명된 경로로 PDF TUS 재개형 업로드 (파일 하나당 50MB, 여러 파일 선택 가능)
 2. `runImportInBackground(id)`: 쪽 수 한도 같은 바로 알 수 있는 실패만 돌려주고, 나머지는 `after()`로 응답 뒤에 `runImport`(stepImport 반복, 한 번에 최대 250초)
 3. `pollImport(id)`: 진행 칩(`components/gcam-import/ImportChip.tsx`)과 가져오기 창이 3~4초마다 부른다. `reading` 인데 `updated_at` 이 2분 넘게 그대로면(서버 재시작·함수 한도) 그 자리에서 일꾼을 다시 돌린다 — 새 칸 없이 판단 (`lib/core/gcam-import/stale.ts`)
 4. `getActiveImport()`: 아직 저장하지 않은 최근 가져오기(7일 이내). 레이아웃이 칩을 그리고, 창을 열면 이어서 보여 준다

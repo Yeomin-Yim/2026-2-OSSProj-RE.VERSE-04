@@ -1389,3 +1389,15 @@
 - 이유: 기존 imports 흐름을 유지하면서 재현된 세 결함을 바로 막는다. 파일명은 인증된 `pollImport` 응답에서만 복원한다.
 - 포기한 것: 다른 계정/기기에서 동일 배치 전체 목록을 복원하는 기능.
 - 결과(팀원): 수정 전 2개 중 1개만 표시 재현 → 수정 후 2개 표시·각 결과 확인·새로고침 복원·부분 실패 계속 처리·세션 파일명 없음 확인.
+
+## D132. 업로드 한도 파일 하나당 50MB · TUS 서명 업로드 경로 /sign 수정 (2026-12-01 · 사람 제보·결정)
+- 상태: 예측
+- 상황: (1) 회고록 PDF 2개를 올리자 둘 다 "tus: ... /storage/v1/upload/resumable ... 403 Invalid Compact JWS"로 실패. (2) 무료 플랜 전체 파일 한도가 50MB라 화면의 200MB 안내가 실제와 맞지 않음.
+- 근거: Supabase storage `src/http/routes/tus/lifecycle.ts` — `SIGNED_URL_SUFFIX = '/sign'`, x-signature 검증은 `/upload/resumable/sign` 요청에서만 하고 일반 경로는 JWT 인증을 건다. `Src/lib/client/uploads/resumableUpload.ts` 의 resumableEndpoint 가 /sign 없이 보냄.
+- 선택지: (a) 엔드포인트를 /upload/resumable/sign 으로 바꿈 (b) 서명 토큰 대신 브라우저 로그인 세션 JWT(Authorization)로 일반 경로에 올림 (c) TUS를 빼고 예전 한 번 PUT 으로 되돌림
+- 결정: (a). 한도는 사람 결정으로 파일 하나당 50MB(MAX_UPLOAD_BYTES·0017 마이그레이션·화면 문구).
+- 이유: (a)는 서버가 정한 경로·파일명만 올릴 수 있는 지금 구조(서명 토큰)를 그대로 유지한다. (b)는 브라우저가 경로를 정하게 되어 RLS 정책을 새로 맞춰야 한다. (c)는 이어 올리기·진행률을 잃는다.
+- 포기한 것: 50MB 넘는 파일. 여러 개를 고르는 건 그대로 되고, 한도는 '한 번에 합계'가 아니라 '파일 하나당'이다.
+- 예측: 같은 두 PDF가 403 없이 올라가고 읽기 단계로 넘어간다. 50MB 넘는 파일은 올리기 전에 화면에서 '파일 하나당 50MB까지' 안내로 걸러진다.
+- 확인 방법: npm test(엔드포인트·한도 테스트 갱신), tsc, build, 사람이 실제 화면에서 회고록 PDF 2개 업로드.
+- 결과: npm test 188/188, tsc, build 통과. 실제 Supabase 업로드는 사람 재시험 대기.

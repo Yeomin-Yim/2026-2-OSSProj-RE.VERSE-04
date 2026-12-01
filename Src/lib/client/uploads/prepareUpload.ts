@@ -1,5 +1,6 @@
 /** Upload preparation runs in the browser. Never discard readable PDF text to save bytes. */
-export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
+/** 파일 하나당 한도. Supabase 무료 플랜의 전체 파일 한도(50MB)에 맞춘다 (D132) */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_EDGE = 2400;
 const PDF_OPTIMIZE_LIMIT = 80 * 1024 * 1024;
 

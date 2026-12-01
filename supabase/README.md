@@ -16,7 +16,7 @@ Supabase 대시보드 → **SQL Editor**에서 `migrations/` 파일을 **번호 
 | `0006_imports.sql` | 거캠 회고록 가져오기: `imports` 표, `records.source_key`·`source_hash`, 버킷 한도 30MB |
 | `0007_page_limit_50.sql` | 파일 업로드 쪽수 제한 20 → 50 |
 | `0016_delete_account.sql` | 회원 탈퇴 함수 `delete_my_account()` (본인 계정·데이터 삭제, 임시) |
-| `0017_upload_limit.sql` | `records` 버킷 파일당 한도 200MiB (전체 Storage 한도도 함께 올려야 함) |
+| `0017_upload_limit.sql` | `records` 버킷 파일당 한도 30MB → 50MB (무료 플랜 전체 파일 한도와 같음) |
 
 프로젝트를 만들 때 Security 설정은 *Enable Data API* 켜기, *Automatically expose new tables* 끄기, *Enable automatic RLS* 켜기.
 

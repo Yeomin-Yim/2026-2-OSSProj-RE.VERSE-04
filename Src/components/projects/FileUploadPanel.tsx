@@ -66,7 +66,7 @@ export function FileUploadPanel({ projectId, onClose, onBusyChange }: { projectI
     for (const file of Array.from(files)) {
       const kind = ACCEPT[extOf(file.name)];
       if (!kind) { bad.push(`${file.name} — PDF, DOCX, JPG, PNG, WEBP만 올릴 수 있어요`); continue; }
-      if (file.size > MAX_BYTES) { bad.push(`${file.name} — 200MB보다 커요 (${sizeText(file.size)})`); continue; }
+      if (file.size > MAX_BYTES) { bad.push(`${file.name} — 50MB보다 커요 — 파일 하나당 50MB까지예요 (${sizeText(file.size)})`); continue; }
       // 100바이트도 안 되면 내용이 없는 파일(빈 PDF 등) — 올리기 전에 빼 둔다 (D054)
       if (file.size < 100) { bad.push(`${file.name} — 내용이 없는 빈 파일이에요`); continue; }
       next.push({
@@ -139,7 +139,7 @@ export function FileUploadPanel({ projectId, onClose, onBusyChange }: { projectI
           <b>파일을 끌어다 놓거나</b>
           <button type="button" className="btn sm" disabled={busy} onClick={() => input.current?.click()}>파일 고르기</button>
         </div>
-        <small>PDF · DOCX · JPG · PNG · WEBP · 파일당 200MB, PDF는 50쪽까지</small>
+        <small>PDF · DOCX · JPG · PNG · WEBP · 파일 하나당 50MB, PDF는 50쪽까지</small>
         <input
           ref={input}
           type="file"
