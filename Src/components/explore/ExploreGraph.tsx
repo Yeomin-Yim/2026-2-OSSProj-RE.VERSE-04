@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createNote, moveNote, rerollSimilarAction, saveExplorePlace, undoSimilarAction } from "@/app/(app)/graph/actions";
 import { STATUS_LABEL, ym } from "@/components/projects/format";
+import { LoadingDots } from "@/components/ui/LoadingDots";
 import { Icon } from "@/components/ui/Icon";
 import { Notice } from "@/components/ui/Notice";
 import { useToast } from "@/components/ui/Toast";
@@ -547,7 +548,7 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
                   <button className={"tool-btn ex-ai" + (rerolling ? " busy" : "")} disabled={rerolling || revealing || loading || raw.similar.left <= 0} onClick={reroll} aria-live="polite"
                     title={raw.similar.left > 0 ? `지금 보이는 곳을 빼고 AI 가 다시 골라요 · 오늘 ${raw.similar.left}번 남음` : "오늘은 다 썼어요 · 내일 다시 할 수 있어요"}>
                     <Icon name="sparkle" />
-                    {rerolling ? <>추천 중<span className="dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></> : "AI로 다시 추천"}
+                    {rerolling ? <>추천 중<LoadingDots /></> : "AI로 다시 추천"}
                     {!rerolling && <small className="ex-left">{raw.similar.left}/{raw.similar.limit}</small>}
                   </button>
                 </>

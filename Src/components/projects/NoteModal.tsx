@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { docxPreview, editRecord, openFile, reextractFile } from "@/app/(app)/projects/actions";
 import { groupByPage } from "@/lib/core/sentences.ts";
+import { LoadingDots } from "@/components/ui/LoadingDots";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useAction, useToast } from "@/components/ui/Toast";
@@ -222,7 +223,7 @@ function AnalysisText({ record, onPage, canJump, reread }: {
           {reread && (
             <div className="nv-reread">
               <span>예전에 올린 파일이라 쪽·줄 구분 없이 읽혀 있어요.</span>
-              <button className="btn" disabled={reread.pending} onClick={reread.run}>{reread.pending ? "읽는 중…" : "원본에서 다시 읽기"}</button>
+              <button className="btn" disabled={reread.pending} onClick={reread.run}>{reread.pending ? <>읽는 중<LoadingDots /></> : "원본에서 다시 읽기"}</button>
             </div>
           )}
           <div className="note-body nv-scroll">{record.raw_text}</div>

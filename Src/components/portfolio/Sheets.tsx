@@ -1,6 +1,7 @@
 // 학교생활기록부 대체 서식 (프로토타입 altSheet) — 편집 / 미리보기 / 인쇄
 // 프로젝트 포트폴리오 문서는 LandscapeDocument.tsx (A4 가로, D015)
 
+import { LoadingDots } from "@/components/ui/LoadingDots";
 import { Icon } from "@/components/ui/Icon";
 import { TEMPLATES, type AltRow } from "@/lib/core/index.ts";
 import type { AltEdu, AltForm } from "@/lib/server/student/portfolio";
@@ -104,7 +105,7 @@ export function AltSheet({ alt, name, edit, onHead, onRow, onDel, onAdd, onOath,
                         {altWarnings(row.content, lim).map((w) => <span key={w} className="af-warn">{w}</span>)}
                         {canFill?.(row) && onAi && (
                           <button type="button" className="btn ghost af-ai" disabled={aiBusy.includes(i)} onClick={() => onAi(i)}>
-                            {aiBusy.includes(i) ? <><span className="spinner" />쓰는 중</> : <><Icon name="sparkle" />{row.content.trim() ? "AI로 다시 쓰기" : "AI로 쓰기"}</>}
+                            {aiBusy.includes(i) ? <><Icon name="sparkle" />쓰는 중<LoadingDots /></> : <><Icon name="sparkle" />{row.content.trim() ? "AI로 다시 쓰기" : "AI로 쓰기"}</>}
                           </button>
                         )}
                         {!row.content.trim() && canFill?.(row) && <button type="button" className="btn ghost" onClick={() => onFill?.(i)}>기록에서 채우기</button>}

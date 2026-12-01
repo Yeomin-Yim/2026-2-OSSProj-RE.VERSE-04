@@ -1868,3 +1868,9 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .ast-bubble li{margin:2px 0}
 .ast-bubble b{color:var(--navy);font-weight:800}
 .ast-act-n{font-size:10.5px;color:var(--hint)}
+/* 개요 '눌러서 고치기' 칸이 너비 100% + 안쪽 여백만큼 넓어 오른쪽 연필이 칸 밖으로 나가던 것 (D116) */
+.ov-text{box-sizing:border-box;width:calc(100% + 8px);max-width:none;margin:0 0 0 -8px}
+.ov-pen{display:grid;place-items:center;right:6px;top:6px;width:22px;height:22px;border-radius:6px}
+.ov-pen svg{width:14px;height:14px}
+/* 버튼 안 점 세 개 (D116) */
+.btn .loading-dots,.sec-ai .loading-dots,.tool-btn .loading-dots,.ov-gen .loading-dots{margin-left:3px}

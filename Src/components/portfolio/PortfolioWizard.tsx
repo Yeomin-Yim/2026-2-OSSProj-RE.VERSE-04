@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { draftAltContent, draftProject, savePortfolio } from "@/app/(app)/portfolio/actions";
 import { kindIcon, kindLabel, ymd } from "@/components/projects/format";
+import { LoadingDots } from "@/components/ui/LoadingDots";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
@@ -430,7 +431,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
         <div className="pf-foot">
           <div className="msg"><span><b>{selected.length}개 선택</b><small>{tpl.type === "altform" ? "활동명·기간과 활동내용 초안을 프로젝트 기록에서 가져와요." : "RE:Cord가 기록을 바탕으로 초안을 먼저 채워 둬요. 기록에 없는 내용은 쓰지 않아요."}</small></span></div>
           <button className="btn primary" disabled={!selected.length || save === "saving" || !!progress} onClick={() => build()}>
-            {progress ? <><span className="spinner" />준비하는 중…</> : tpl.type === "altform" ? <><Icon name="pen" />초안 채우고 편집 시작</> : <><Icon name="sparkle" />초안 만들기</>}
+            {progress ? <><Icon name="sparkle" />준비하는 중<LoadingDots /></> : tpl.type === "altform" ? <><Icon name="pen" />초안 채우고 편집 시작</> : <><Icon name="sparkle" />초안 만들기</>}
           </button>
         </div>
       </>
@@ -664,7 +665,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
           {/* 이 칸만 AI 로 다시 쓰기 (D111). 전에는 기록 원문 발췌로 바꾸는 새로고침 아이콘이라 AI 글이 발췌로 바뀌어 헷갈렸다 */}
           <button className={"sec-ai" + (secBusy === pid + ":" + sec.key ? " busy" : "")} disabled={!!secBusy || drafting} onClick={() => aiSec(pid, sec)}
             title="이 칸만 기록을 근거로 AI 가 다시 써요" aria-label={`${sec.label} AI로 다시 쓰기`}>
-            {secBusy === pid + ":" + sec.key ? <><span className="spinner" />쓰는 중</> : <><Icon name="sparkle" />{v.trim() ? "AI로 다시 쓰기" : "AI로 쓰기"}</>}
+            {secBusy === pid + ":" + sec.key ? <><Icon name="sparkle" />쓰는 중<LoadingDots /></> : <><Icon name="sparkle" />{v.trim() ? "AI로 다시 쓰기" : "AI로 쓰기"}</>}
           </button>
           {!v.trim() && <button className="sec-rec" onClick={() => refillSec(pid, sec)} title="기록 원문에서 이 칸에 맞는 문장을 옮겨 와요">기록 문장 넣기</button>}
         </h4>
@@ -778,7 +779,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
                 </div>
                 <div className="pf-changed-a">
                   <button className="btn sm" onClick={() => keepBasis(cur)}>그대로 둘게요</button>
-                  <button className="btn sm primary" disabled={drafting} onClick={() => redraft(cur)}>{drafting ? <><span className="spinner" />쓰는 중…</> : "바뀐 기록으로 다시 쓰기"}</button>
+                  <button className="btn sm primary" disabled={drafting} onClick={() => redraft(cur)}>{drafting ? <>쓰는 중<LoadingDots /></> : "바뀐 기록으로 다시 쓰기"}</button>
                 </div>
               </div>
             )}
@@ -793,7 +794,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
                 {empty ? ` · 비어 있는 칸 ${empty}개` : ""}
               </span>
               <button className="btn sm" disabled={drafting} onClick={() => redraft(cur)}>
-                {drafting ? <><span className="spinner" />새 초안을 쓰는 중…</> : <><Icon name="sparkle" />초안 다시 만들기</>}
+                {drafting ? <><Icon name="sparkle" />새 초안을 쓰는 중<LoadingDots /></> : <><Icon name="sparkle" />초안 다시 만들기</>}
               </button>
             </div>
             {variant === "simple" && infoBlock(cur)}
