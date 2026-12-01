@@ -1024,6 +1024,10 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .imp-ask b{font-size:13px}
 .imp-ask p{margin:2px 0 8px;font-size:12px;color:var(--sub);line-height:1.55}
 .imp-ask-opts{display:flex;flex-wrap:wrap;gap:6px}
+/* AI 후보에 없는 내 프로젝트로 두기 (D134) */
+.imp-ask-more{margin-top:8px;border:1px dashed var(--lav-line);border-radius:99px;padding:6px 10px;font-size:12px;background:#fff;color:var(--primary-dark);max-width:100%}
+/* 여러 회고록 목록의 읽기 진행 막대 (D134) */
+.upl-item .body progress{width:100%;height:5px;margin-top:3px;accent-color:var(--primary)}
 .imp-sub-h{margin:18px 0 8px;font-size:12px;color:var(--sub);font-weight:700}
 .imp-proj-list{display:grid;gap:6px}
 .imp-proj-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:13px;color:var(--text)}

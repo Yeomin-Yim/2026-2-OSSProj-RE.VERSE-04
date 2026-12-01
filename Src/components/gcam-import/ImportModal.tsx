@@ -31,6 +31,17 @@ const POLL_MS = 3000;
 /** 확인할 노트는 한 번에 2개까지 (설계 원칙) */
 const ASK_AT_ONCE = 2;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** 여러 파일 목록의 한 줄: 지금 어느 단계인지 (D134). 숫자는 서버가 저장한 쪽수만 쓴다 */
+function batchStage(b: ImportBrief): Pick<BatchItem, "message" | "done" | "total" | "busy"> {
+  const total = b.page_count;
+  const done = Math.min(b.pages_done, total ?? b.pages_done);
+  if (b.status === "saved") return { message: "프로젝트로 정리했어요", done, total, busy: false };
+  if (b.status === "ready" || b.status === "saving") return { message: "프로젝트에 정리해서 저장하는 중 · 거의 다 됐어요", done, total, busy: true };
+  if (!total) return { message: "쪽수를 확인하고 있어요", done: 0, total, busy: true };
+  if (done >= total) return { message: "다 읽었어요 · 프로젝트로 묶는 중 (1분쯤)", done, total, busy: true };
+  return { message: `글자 읽는 중 · ${done} / ${total}쪽`, done, total, busy: false };
+}
+
 const UPLOAD_FAILED = "PDF를 끝까지 올리지 못했어요. 인터넷 연결을 확인한 뒤 같은 파일을 다시 골라 주세요. 지금까지 쓴 기록은 그대로예요.";
 
 type Phase =
@@ -43,14 +54,15 @@ type Phase =
   | { k: "undone" }
   | { k: "error"; message: string; canRetry: boolean };
 
-type BatchItem = { key: string; name: string; id?: string; status: "ready" | "uploading" | "reading" | "saved" | "error"; progress: number; seen?: boolean; message?: string };
+/** done/total: 읽은 쪽 · 전체 쪽. busy: 묶기·저장처럼 쪽수로 셀 수 없는 단계 (D134) */
+type BatchItem = { key: string; name: string; id?: string; status: "ready" | "uploading" | "reading" | "saved" | "error"; progress: number; seen?: boolean; message?: string; done?: number; total?: number | null; busy?: boolean };
 
 interface Props {
   myProjects: { id: string; title: string }[];
   onClose: () => void;
 }
 
-export function ImportModal({ onClose }: Props) {
+export function ImportModal({ myProjects, onClose }: Props) {
   const router = useRouter();
   const toast = useToast();
   const [phase, setPhase] = useState<Phase>({ k: "pick" });
@@ -133,7 +145,7 @@ export function ImportModal({ onClose }: Props) {
           if (!alive.current) return;
           if (!r.ok) { patchBatch(item.key, { status: "error", message: r.message }); continue; }
           if (r.import.status === "reading" && r.import.failure) { patchBatch(item.key, { name: r.import.file_name, status: "error", message: r.import.failure.message }); continue; }
-          patchBatch(item.key, { name: r.import.file_name, status: r.import.status === "saved" ? "saved" : "reading", seen: !!r.import.result?.seen, message: r.import.status === "saved" ? "프로젝트로 정리했어요" : r.import.page_count ? `${r.import.pages_done}/${r.import.page_count}쪽 읽는 중` : "읽는 중" });
+          patchBatch(item.key, { name: r.import.file_name, status: r.import.status === "saved" ? "saved" : "reading", seen: !!r.import.result?.seen, ...batchStage(r.import) });
           if (r.import.status === "saved") router.refresh();
         }
         await sleep(POLL_MS);
@@ -342,11 +354,14 @@ export function ImportModal({ onClose }: Props) {
 
       {phase.k === "batch" && (
         <div className="imp-pick" role="status">
-          <p className="imp-lead">선택한 PDF {batch.length}개를 파일별로 올리고 정리해요. 전송이 끝난 파일은 서버에서 계속 처리해요.</p>
+          <p className="imp-lead">선택한 PDF {batch.length}개를 파일별로 올리고 정리해요. 다 올라간 파일은 창을 닫아도 서버가 끝까지 정리해요.</p>
           <ul className="upl-list">
             {batch.map((item) => <li key={item.key} className="upl-item">
               <div className="body"><b>{item.name}</b><small className="msg">{item.message || (item.status === "saved" ? "정리 완료" : item.status === "ready" ? "대기 중" : item.status === "uploading" ? "올리는 중" : item.status === "error" ? "실패" : "읽는 중")}</small>
                 {item.status === "uploading" && <progress value={item.progress} max={100} aria-label={`${item.name} 전송률`} />}
+                {item.status === "reading" && (item.busy || !item.total
+                  ? <progress aria-label={`${item.name} 정리 중`} />
+                  : <progress value={item.done ?? 0} max={item.total} aria-label={`${item.name} 읽은 쪽`} />)}
               </div>
               {item.status === "uploading" && <span>{item.progress}%</span>}
               {item.status === "saved" && item.id && <button className="btn sm" onClick={() => { setId(item.id!); void pollImport(item.id!).then((r) => { if (r.ok) show(r.import); }); }}>결과 보기</button>}
@@ -405,6 +420,7 @@ export function ImportModal({ onClose }: Props) {
       {phase.k === "result" && id && (
         <ResultView
           importId={id}
+          myProjects={myProjects}
           result={phase.result}
           busy={busy}
           onOpen={(pid) => { void finish(); router.push(`/projects/${pid}`); }}
@@ -575,8 +591,8 @@ function NoteLine({ id, title, date }: { id: string; title: string; date: string
 }
 
 /** 결과 한 장 (D039): 어디에 몇 개 들어갔는지 · 확인할 노트 2개씩 · 되돌리기 */
-function ResultView({ importId, result, busy, onOpen, onAnswer, onUndo, onDone }: {
-  importId: string; result: ImportResult; busy: boolean;
+function ResultView({ importId, myProjects, result, busy, onOpen, onAnswer, onUndo, onDone }: {
+  importId: string; myProjects: { id: string; title: string }[]; result: ImportResult; busy: boolean;
   onOpen: (projectId: string) => void; onAnswer: (recordId: string, projectId: string) => void; onUndo: () => void; onDone: () => void;
 }) {
   const [undoAsk, setUndoAsk] = useState(false);
@@ -623,6 +639,20 @@ function ResultView({ importId, result, busy, onOpen, onAnswer, onUndo, onDone }
                   </button>
                 ))}
               </div>
+              {/* AI 후보에 없는 내 프로젝트로도 둘 수 있다 (D134) */}
+              {(() => {
+                const shown = new Set(a.options.map((o) => o.id));
+                const others = [...new Map([...myProjects, ...result.projects].map((p) => [p.id, p.title])).entries()]
+                  .filter(([pid]) => !shown.has(pid))
+                  .sort((x, y) => x[1].localeCompare(y[1], "ko"));
+                if (!others.length) return null;
+                return (
+                  <select className="imp-ask-more" aria-label={`${a.title} — 다른 프로젝트에 두기`} disabled={busy} value="" onChange={(e) => { if (e.target.value) onAnswer(a.record_id, e.target.value); }}>
+                    <option value="">다른 프로젝트에 두기…</option>
+                    {others.map(([pid, title]) => <option key={pid} value={pid}>{title}</option>)}
+                  </select>
+                );
+              })()}
             </div>
           ))}
         </section>

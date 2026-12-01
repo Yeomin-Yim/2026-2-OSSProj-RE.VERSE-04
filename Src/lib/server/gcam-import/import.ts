@@ -489,7 +489,11 @@ export async function answerAsk(db: Db, id: string, recordId: string, projectId:
   const { draft, result } = await readResult(db, id);
   const ask = result.asks.find((a) => a.record_id === recordId);
   if (!ask) throw new Error("이미 답한 노트예요.");
-  if (!ask.options.some((o) => o.id === projectId)) throw new Error("고를 수 없는 프로젝트예요.");
+  // AI 후보가 아니어도 내 프로젝트면 둘 수 있다 (D134). 남의 프로젝트는 RLS 로 안 보인다
+  if (!ask.options.some((o) => o.id === projectId)) {
+    const { data: mine } = await db.from("projects").select("id").eq("id", projectId).maybeSingle();
+    if (!mine) throw new Error("그 프로젝트를 찾지 못했어요. 프로젝트 목록을 새로 고친 뒤 다시 골라 주세요.");
+  }
   if (projectId !== ask.current) await moveRecord(db, recordId, projectId);
   await writeResult(db, id, draft, { ...result, asks: result.asks.map((a) => (a.record_id === recordId ? { ...a, current: projectId, answered: true } : a)) });
 }
