@@ -1701,3 +1701,19 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .adm-tracks b{word-break:keep-all}
 .adm-tracks span{word-break:keep-all}
 .adm-tracks small{align-self:flex-start;white-space:normal;margin-top:1px}
+
+/* ───────── 준비 정보 → 학교 원문 링크 · 대체서식 AI 버튼 (D110) ───────── */
+.src-links{display:grid;gap:8px;margin-top:12px}
+.src-link{display:flex;align-items:center;gap:11px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:inherit;text-decoration:none;transition:border-color .15s,box-shadow .15s,transform .15s}
+.src-link:hover{border-color:#B9CCEB;box-shadow:0 6px 16px -10px rgba(27,42,74,.35);transform:translateY(-1px)}
+.src-link.primary{border-color:#C9D9F3;background:linear-gradient(180deg,#fff,#F5F8FE)}
+.src-ico{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:9px;background:#F1F5FB;color:var(--primary)}
+.src-ico svg{width:15px;height:15px}
+.src-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.src-t b{font-size:13px;color:var(--navy);word-break:keep-all}
+.src-t small{font-size:11.5px;color:var(--hint);word-break:keep-all}
+.src-go{flex:none;color:var(--hint)}
+.src-go svg{width:14px;height:14px;transition:transform .15s}
+.src-link:hover .src-go svg{transform:translateX(2px);color:var(--primary)}
+.af-ai{color:var(--primary)!important}
+.af-ai svg{width:13px;height:13px;margin-right:3px}

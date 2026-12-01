@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { draftProject, savePortfolio } from "@/app/(app)/portfolio/actions";
+import { draftAltContent, draftProject, savePortfolio } from "@/app/(app)/portfolio/actions";
 import { kindIcon, kindLabel, ymd } from "@/components/projects/format";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
@@ -324,7 +324,23 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
       }
       toast(err ? `AI 초안을 받지 못한 프로젝트는 개요·기록 문장으로 채웠어요 (${err})` : "초안을 준비했어요 · 기록과 다른 곳이 없는지 확인해 주세요");
     } else {
-      toast(isP ? "편집을 시작해요 · 이미 쓴 글은 그대로 두었어요" : "활동명·기간·활동내용 초안을 채웠어요");
+      if (!isP) {
+        // 대체서식: 이번에 새로 담은 프로젝트 행의 활동내용을 AI 로 (D110). 실패한 행은 기록 발췌가 남는다
+        const was = new Set((alt.rows as AltRowX[]).map((r) => r.pid).filter(Boolean));
+        const fresh = (nextAlt.rows as AltRowX[]).filter((r) => r.pid && !was.has(r.pid) && sources[r.pid]).map((r) => r.pid!);
+        if (fresh.length) {
+          setProgress({ stage: "draft", targets: fresh, done: [], failed: [] });
+          const results = await Promise.all(fresh.map(async (pid) => {
+            const r = await draftAltContent(pid, altLimit);
+            setProgress((p) => p && ({ ...p, done: [...p.done, pid], failed: r.ok ? p.failed : [...p.failed, pid] }));
+            return { pid, r };
+          }));
+          const rows = (nextAlt.rows as AltRowX[]).map((row) => { const h = results.find((x) => x.pid === row.pid); return h?.r.ok ? { ...row, content: h.r.data, src: "ai" as const } : row; });
+          setAltNext({ ...nextAlt, rows: rows as AltRow[] });
+          const failed = results.filter((x) => !x.r.ok).length;
+          toast(failed ? `${failed}개 행은 AI 로 쓰지 못해 기록 문장을 옮겨 두었어요` : "활동내용 초안을 썼어요 · 기관명이 없고 사실과 맞는지 확인해 주세요");
+        } else toast("활동명·기간·활동내용 초안을 채웠어요");
+      } else toast("편집을 시작해요 · 이미 쓴 글은 그대로 두었어요");
     }
     setProgress(null);
     setStep(3);
@@ -795,6 +811,36 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   function setAltNext(next: typeof alt) { setAlt(next); queue({ alt: next }); }
   const altLimit = TEMPLATES["altform-dongguk-2027"].contentLimit ?? 100;
   /** 활동내용이 빈 행을 프로젝트 개요·기록으로 채운다 (학생이 누를 때만, 쓴 칸은 그대로) */
+  // ───── 대체서식 활동내용 AI (D110): 학생이 고친 칸은 묻고 바꾼다. 실패하면 지금 글 그대로
+  const [altBusy, setAltBusy] = useState<number[]>([]);
+  const altRef = useRef(alt);
+  useEffect(() => { altRef.current = alt; }, [alt]);
+  async function aiAltRows(idx: number[]): Promise<number> {
+    const rows0 = alt.rows as AltRowX[];
+    const targets = idx.filter((i) => rows0[i]?.pid && sources[rows0[i].pid!]);
+    if (!targets.length) return 0;
+    setAltBusy((b) => [...b, ...targets]);
+    const results = await Promise.all(targets.map(async (i) => ({ pid: rows0[i].pid!, r: await draftAltContent(rows0[i].pid!, altLimit) })));
+    setAltBusy((b) => b.filter((x) => !targets.includes(x)));
+    // 기다리는 동안 학생이 다른 칸을 고쳤을 수 있다: 최신 표에서 같은 프로젝트 행만 바꾼다
+    const latest = altRef.current.rows as AltRowX[];
+    let ok = 0;
+    const next = latest.map((row) => {
+      const hit = results.find((x) => x.pid === row.pid);
+      if (!hit || !hit.r.ok) return row;
+      ok++;
+      return { ...row, content: hit.r.data, src: "ai" as const };
+    });
+    if (ok) setAltNext({ ...altRef.current, rows: next as AltRow[] });
+    const err = results.find((x) => !x.r.ok);
+    toast(err && !err.r.ok ? `${ok ? `${ok}개 행은 썼어요 · ` : ""}${err.r.message}` : "활동내용을 썼어요 · 기록과 다른 곳이 없는지 확인해 주세요");
+    return ok;
+  }
+  function aiAltRow(i: number) {
+    const row = (alt.rows as AltRowX[])[i];
+    if (row?.content.trim() && row.src === "edited" && !window.confirm("직접 고친 활동내용을 AI 글로 바꿀까요?")) return;
+    void aiAltRows([i]);
+  }
   function fillAlt(only?: number) {
     let n = 0;
     const rows = (alt.rows as AltRowX[]).map((r, i) => {
@@ -823,7 +869,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
           <Icon name="pen" />
           <div>
             <b>프로젝트 기록으로 활동명·기간과 활동내용 초안을 채워 두었어요.</b>
-            <span>활동내용은 개요·기록 문장을 그대로 옮긴 것이에요 (AI 작성 아님). 기관명을 빼고 객관적 사실만 {altLimit}자 안으로 다듬어 주세요. 활동(발행)기관·해당 페이지는 직접 확인해 적어요.</span>
+            <span>활동내용은 AI 가 기록에 있는 사실만으로 {altLimit}자 안에 썼어요(칸 아래 배지로 표시). 기관명이 없고 사실과 맞는지 꼭 읽어 보세요. 활동(발행)기관·해당 페이지는 직접 확인해 적어요.</span>
           </div>
         </div>
         <div className="alt-tools" style={{ maxWidth: 860, margin: "0 auto" }}>
@@ -836,6 +882,8 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
           onDel={(i) => setAltNext({ ...alt, rows: alt.rows.filter((_, j) => j !== i) })}
           onAdd={() => alt.rows.length < (t.maxRows ?? 10) && setAltNext({ ...alt, rows: [...alt.rows, emptyAltRow()] })}
           onFill={(i) => fillAlt(i)}
+          onAi={aiAltRow}
+          aiBusy={altBusy}
           canFill={(r) => !!(r.pid && sources[r.pid])}
           onOath={(v) => setAltNext({ ...alt, oath: v })} />
         <div className="check-list" style={{ maxWidth: 860, margin: "14px auto 0" }}>

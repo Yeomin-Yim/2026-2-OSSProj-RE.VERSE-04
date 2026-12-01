@@ -834,6 +834,7 @@ function ExplorePanel({ node, current, data, mode, path, projects, noteCount, on
             {node.tpl && <button className="btn sm primary" onClick={() => onTemplate(node.tpl!)}><Icon name="file" />{node.tpl === "altform-dongguk-2027" ? "학교생활기록부 대체서식" : "프로젝트 포트폴리오"} 만들기</button>}
             <button className="btn sm" onClick={() => onPick(current)}>← {current.label}</button>
           </div>
+          {!demo && current.kind === "target" && <SchoolLinks info={node} school={current} />}
           {node.tpl?.startsWith("altform") && <Notice type="form" />}
           {node.action === "checklist" && current.kind !== "root" && (
             <TodoList todoKey={(current.kind === "target" ? "university:" : "job:") + current.id}
@@ -1157,4 +1158,34 @@ function pagesShort(page: string): string {
 function trackNote(note?: string | null): string {
   if (!note) return "";
   return note.replace(/한 번만 추출됨/g, "원문 확인 권장");
+}
+
+// ───────── 준비 정보 → 이 학교의 원문으로 (D110) ─────────
+//   모집요강 확인·면접·전형 정보: 이 학교 모집요강 원문(없으면 대학 홈페이지)
+//   대체서식: 대학 쪽 원문 + 참고용 동국대학교 2027 서식
+function SchoolLinks({ info, school }: { info: ExNode; school: ExNode }) {
+  const pdf = school.admission?.sourceUrl ?? null;
+  const home = school.url ?? null;
+  const short = school.label.replace(/\s.*$/, "");
+  const links: { href: string; label: string; sub: string; primary?: boolean }[] = [];
+  if (info.id === "doc-guide" || info.id === "doc-interview") {
+    if (pdf) links.push({ href: pdf, label: `${short} 모집요강 원문`, sub: info.id === "doc-interview" ? "면접 여부·일정은 전형별 안내에서" : "전형 방법·제출 서류·일정", primary: true });
+    if (home) links.push({ href: home, label: `${short} 홈페이지`, sub: pdf ? "입학처 공지도 함께 확인" : "모집요강을 아직 못 읽었어요 · 입학처에서 찾아요" });
+  } else if (info.id === "doc-altform") {
+    if (pdf) links.push({ href: pdf, label: `${short} 모집요강 원문`, sub: "대체서식을 받는지·양식이 따로 있는지" });
+    else if (home) links.push({ href: home, label: `${short} 홈페이지`, sub: "입학처에서 대체서식 양식 확인" });
+    links.push({ href: "/forms/dongguk-2027-altform.pdf", label: "동국대학교 2027 대체서식 (참고)", sub: "학교마다 양식이 달라요 · 예시로만" });
+  }
+  if (!links.length) return null;
+  return (
+    <div className="src-links">
+      {links.map((l) => (
+        <a key={l.href} className={"src-link" + (l.primary ? " primary" : "")} href={l.href} target="_blank" rel="noreferrer">
+          <span className="src-ico" aria-hidden="true"><Icon name={l.href.endsWith(".pdf") || l.href.includes("pdf") ? "file" : "link"} /></span>
+          <span className="src-t"><b>{l.label}</b><small>{l.sub}</small></span>
+          <span className="src-go" aria-hidden="true"><Icon name="arrowR" /></span>
+        </a>
+      ))}
+    </div>
+  );
 }

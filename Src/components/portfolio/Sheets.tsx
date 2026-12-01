@@ -1,6 +1,7 @@
 // 학교생활기록부 대체 서식 (프로토타입 altSheet) — 편집 / 미리보기 / 인쇄
 // 프로젝트 포트폴리오 문서는 LandscapeDocument.tsx (A4 가로, D015)
 
+import { Icon } from "@/components/ui/Icon";
 import { TEMPLATES, type AltRow } from "@/lib/core/index.ts";
 import type { AltForm } from "@/lib/server/student/portfolio";
 import { altWarnings, originClass, ORIGIN_LABEL, type Origin } from "./compose";
@@ -10,8 +11,11 @@ export type AltRowX = AltRow & { src?: Origin };
 
 const CIRC = ["①", "②", "③", "④", "⑤", "⑥", "⑦"];
 
-export function AltSheet({ alt, name, edit, onHead, onRow, onDel, onAdd, onOath, onFill, canFill }: {
+export function AltSheet({ alt, name, edit, onHead, onRow, onDel, onAdd, onOath, onFill, canFill, onAi, aiBusy = [] }: {
   alt: AltForm; name: string; edit: boolean;
+  /** ✦ AI로 쓰기 (D110) · 쓰는 중인 행 번호 */
+  onAi?: (i: number) => void;
+  aiBusy?: number[];
   onFill?: (i: number) => void;
   canFill?: (row: AltRowX) => boolean;
   onHead?: (k: "track" | "unit", v: string) => void;
@@ -72,6 +76,11 @@ export function AltSheet({ alt, name, edit, onHead, onRow, onDel, onAdd, onOath,
                       <div className="af-meta no-print">
                         {row.content.trim() && row.src && row.src !== "edited" && <span className={"origin-badge " + originClass(row.src)}>{ORIGIN_LABEL[row.src]}</span>}
                         {altWarnings(row.content, lim).map((w) => <span key={w} className="af-warn">{w}</span>)}
+                        {canFill?.(row) && onAi && (
+                          <button type="button" className="btn ghost af-ai" disabled={aiBusy.includes(i)} onClick={() => onAi(i)}>
+                            {aiBusy.includes(i) ? <><span className="spinner" />쓰는 중</> : <><Icon name="sparkle" />{row.content.trim() ? "AI로 다시 쓰기" : "AI로 쓰기"}</>}
+                          </button>
+                        )}
                         {!row.content.trim() && canFill?.(row) && <button type="button" className="btn ghost" onClick={() => onFill?.(i)}>기록에서 채우기</button>}
                       </div>
                     </>
