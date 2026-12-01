@@ -96,7 +96,7 @@ function edgeLabel(n: ExNode, mode: Mode, demo: boolean) {
   if (n.kind === "target") return demo ? "추천 대학" : "개설 대학";
   if (n.kind === "recommend") return mode === "college" ? "추천 학과" : "추천 직무";
   if (n.kind === "posting") return "채용공고";
-  if (n.kind === "info") return "준비 정보";
+  if (n.kind === "info") return n.action === "checklist" ? "할 일" : "준비 정보";
   return "";
 }
 

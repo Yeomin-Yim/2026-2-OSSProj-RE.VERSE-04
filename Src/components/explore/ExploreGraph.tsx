@@ -419,6 +419,24 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
   const side = mode ? data[mode] : null;
   const statusMsg = side && side.status !== "ready" && !path.length ? STATUS_TEXT[side.status]?.(mode === "college" ? "학과" : "직무") : null;
 
+  // 체크리스트 노드 (D109): 지금 학교·직무의 할 일. 스크랩 화면과 같은 todos 키
+  const { todos } = useStudent();
+  const todoKeyOf = (): { key: string; defaults: string[]; label: string } | null => {
+    const c = currentNode(data, mode, path);
+    if (!c || c.kind === "root") return null;
+    return c.kind === "target"
+      ? { key: "university:" + c.id, defaults: CHECKLIST.university, label: c.label }
+      : { key: "job:" + c.id, defaults: CHECKLIST.job, label: c.label };
+  };
+  const todoCount = () => {
+    const t = todoKeyOf();
+    if (!t) return { done: 0, all: 0 };
+    const mine = todos.filter((x) => x.key === t.key);
+    return mine.length ? { done: mine.filter((x) => x.done).length, all: mine.length } : { done: 0, all: t.defaults.length };
+  };
+  const todoSub = (_: ExNode) => { const c = todoCount(); return c.all ? `할 일 ${c.done}/${c.all}` : "할 일"; };
+  const todoDone = (_: ExNode) => { const c = todoCount(); return c.all > 0 && c.done === c.all; };
+
   function renderNode(n: LNode) {
     if (n.kind === "bg") return null;
     const r = nodeR(n.kind);
@@ -447,13 +465,18 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
               <rect x={-r} y={-r} width={r * 2} height={r * 2} rx={5} fill={COLORS.project} />
               <rect x={-r * 0.42} y={-r * 0.42} width={r * 0.84} height={r * 0.84} rx={2} fill="none" stroke="#fff" strokeWidth={1.6} />
             </>
+          ) : n.ref?.action === "checklist" ? (
+            <>
+              <rect x={-r} y={-r} width={r * 2} height={r * 2} rx={r * 0.55} fill="#fff" stroke="#80A5DE" strokeWidth={2} />
+              <path d={`M${-r * 0.45} ${r * 0.02}l${r * 0.3} ${r * 0.3} ${r * 0.6} ${-r * 0.62}`} fill="none" stroke={todoDone(n.ref) ? "#2C6CCB" : "#80A5DE"} strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" />
+            </>
           ) : (
             <circle r={r} fill={COLORS[n.kind] ?? COLORS.recommend} stroke={n.kind === "info" ? "#80A5DE" : "#fff"} strokeWidth={n.kind === "info" ? 2 : 1.5}
               style={isFocus ? { filter: "drop-shadow(0 0 7px rgba(44,108,203,.45))" } : undefined} />
           )}
           {on && <circle r={r + 8} fill="none" stroke={isNote ? ACCENT : "#1B2A4A"} strokeWidth={2} />}
           <text x={tx} y={ty} dominantBaseline="middle" fontSize={fs} strokeWidth={4 * k} className={styles.label + (isNote ? " " + styles.noteLabel : "")}>{short(n.label)}</text>
-          {n.sub && <text x={tx} y={ty + fs * 1.15} dominantBaseline="middle" fontSize={fs2} strokeWidth={3 * k} className={styles.sub}>{short(n.sub, 22)}</text>}
+          {n.sub && <text x={tx} y={ty + fs * 1.15} dominantBaseline="middle" fontSize={fs2} strokeWidth={3 * k} className={styles.sub}>{short(n.ref?.action === "checklist" ? todoSub(n.ref) : n.sub, 22)}</text>}
           {starOf(n) && <text x={r * 0.95} y={-r * 0.95} textAnchor="middle" dominantBaseline="middle" fontSize={11 * k} strokeWidth={3 * k} className={styles.star}>★</text>}
         </g>
       </g>
@@ -476,8 +499,8 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
         <line x1={q(a.x)} y1={q(a.y)} x2={q(b.x)} y2={q(b.y)} stroke={color} strokeWidth={width} strokeDasharray={l.kind === "evidence" ? "4 4" : undefined} />
         {showLabel && (
           <g>
-            <rect x={mx - w / 2} y={my - h / 2} width={w} height={h} rx={4 * k} className={styles.edgeLabelBg} />
-            <text x={mx} y={my} textAnchor="middle" dominantBaseline="middle" fontSize={fs} className={styles.edgeLabel}>{l.label}</text>
+            <rect x={q(mx - w / 2)} y={q(my - h / 2)} width={q(w)} height={q(h)} rx={q(4 * k)} className={styles.edgeLabelBg} />
+            <text x={q(mx)} y={q(my)} textAnchor="middle" dominantBaseline="middle" fontSize={fs} className={styles.edgeLabel}>{l.label}</text>
           </g>
         )}
       </g>
@@ -719,7 +742,7 @@ function ExplorePanel({ node, current, data, mode, path, projects, noteCount, on
   const pids = node.kind === "info" || node.kind === "posting" ? [] : node.evidence;
   const scrap = scrapInput(node);
   const scrapped = scrap ? !!scrapOf(scrap.type, scrap.ref_id) : false;
-  const kindLabel = { root: "탐색 시작", recommend: isMajor ? "추천 학과" : "추천 직무", target: demo ? "추천 대학" : "개설 대학", info: "준비 정보", posting: demo ? "채용공고 (예시)" : "채용공고" }[node.kind];
+  const kindLabel = { root: "탐색 시작", recommend: isMajor ? "추천 학과" : "추천 직무", target: demo ? "추천 대학" : "개설 대학", info: node.action === "checklist" ? "할 일" : "준비 정보", posting: demo ? "채용공고 (예시)" : "채용공고" }[node.kind];
   const nextTitle = node.kind === "root" ? (mode === "college" ? "추천 학과" : "추천 직무") : isMajor ? (demo ? "추천 대학" : "개설 대학") : isJob ? (demo ? "채용공고 (예시)" : "채용공고") : "다음 선택";
   return (
     <>
@@ -731,6 +754,11 @@ function ExplorePanel({ node, current, data, mode, path, projects, noteCount, on
       {!demo && (node.kind === "root" || node.kind === "recommend") && <Notice type="score" />}
       {isSchool && !demo && <AdmissionBox a={node.admission} />}
       {(isMajor || isSchool) && <Notice type="school" />}
+      {!demo && node.url && (isSchool || node.kind === "recommend") && (
+        <div className="panel-btns panel-link">
+          <a className="btn sm" href={node.url} target="_blank" rel="noreferrer"><Icon name="link" />{isSchool ? "대학 홈페이지" : "커리어넷에서 자세히"}</a>
+        </div>
+      )}
       {statusMsg && node.kind === "root" && <div className={styles.statusBox}><b>추천 준비 중</b><br />{statusMsg}</div>}
       {demo && (isSchool || isJob) && (
         <div className="panel-scrap"><button className="scrap-btn" disabled title="시연 모드에서는 스크랩할 수 없어요"><Icon name="star" /></button><span>시연 모드에서는 스크랩을 저장하지 않아요</span></div>
@@ -749,7 +777,12 @@ function ExplorePanel({ node, current, data, mode, path, projects, noteCount, on
           {node.breadth != null && <p className="panel-hint" style={{ marginTop: 6 }}>넓이 {node.breadth} · 깊이 {node.depth} (각 50%)</p>}
         </div>
       )}
-      {node.tags && node.tags.length > 0 && (
+      {node.overlap && node.overlap.length > 0 ? (
+        <>
+          <h3 className="section-title">왜 추천했나요</h3>
+          <Overlap items={node.overlap} what={isJob ? "직무" : "학과"} />
+        </>
+      ) : node.tags && node.tags.length > 0 && (
         <>
           <h3 className="section-title">{demo ? "강점 키워드" : "겹친 부분"}</h3>
           <div className="tags">{node.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
@@ -794,7 +827,6 @@ function ExplorePanel({ node, current, data, mode, path, projects, noteCount, on
           </div>
         </>
       )}
-      {!demo && node.url && <div className="panel-btns"><a className="btn sm" href={node.url} target="_blank" rel="noreferrer">대학 홈페이지</a></div>}
 
       {node.kind === "info" && (
         <>
@@ -803,15 +835,12 @@ function ExplorePanel({ node, current, data, mode, path, projects, noteCount, on
             <button className="btn sm" onClick={() => onPick(current)}>← {current.label}</button>
           </div>
           {node.tpl?.startsWith("altform") && <Notice type="form" />}
-          {node.action === "todo" && current.kind !== "root" && (
+          {node.action === "checklist" && current.kind !== "root" && (
             <TodoList todoKey={(current.kind === "target" ? "university:" : "job:") + current.id}
-              defaults={current.kind === "target" ? CHECKLIST.university : CHECKLIST.job} title={current.label + " 준비 체크리스트"} />
+              defaults={current.kind === "target" ? CHECKLIST.university : CHECKLIST.job} title={current.label} />
           )}
         </>
       )}
-      {isSchool && <TodoList todoKey={"university:" + node.id} defaults={CHECKLIST.university} />}
-      {isMajor && <TodoList todoKey={"major:" + node.id} defaults={CHECKLIST.major} />}
-      {isJob && <TodoList todoKey={"job:" + node.id} defaults={CHECKLIST.job} />}
       {demo && <Notice type="mock" />}
     </>
   );
@@ -825,7 +854,7 @@ function ProjectPanel({ project, notes, onAdd }: { project: GraphProject; notes:
       <p className="desc">{[project.topic, project.start_date ? ym(project.start_date) + (project.end_date ? " – " + ym(project.end_date) : "") : "", STATUS_LABEL[project.status]].filter(Boolean).join(" · ")}</p>
       <div className="tags" style={{ marginTop: 12 }}><span className="tag">자료 {project.record_count}개</span><span className="tag">진로탐색 노트 {notes}개</span></div>
       <div className="panel-btns">
-        <button className="btn sm primary" onClick={onAdd}><Icon name="plus" />노트 추가</button>
+        <button className="btn sm primary" onClick={onAdd}><Icon name="plus" />진로탐색 노트 추가</button>
         <Link className="btn sm" href={`/projects/${project.id}?tab=gnotes`}>프로젝트 관리</Link>
       </div>
       <p className="panel-hint">진로탐색 노트는 그래프 아래에 모여 있어요.</p>
@@ -1015,8 +1044,8 @@ function AdmissionBox({ a }: { a?: ExNode["admission"] }) {
           {a.tracks.map((t) => (
             <li key={t.track}>
               <b>{t.track}</b>
-              <span>{[t.altForm && t.altForm !== "없음" ? `대체서식 ${t.altForm}(참고)` : "", t.note].filter(Boolean).join(" · ")}</span>
-              {t.page && <small>{t.page}</small>}
+              <span>{[t.altForm && t.altForm !== "없음" ? `대체서식 ${t.altForm}(참고)` : "", trackNote(t.note)].filter(Boolean).join(" · ")}</span>
+              {t.page && <small title={t.page}>{pagesShort(t.page)}</small>}
             </li>
           ))}
         </ul>
@@ -1084,4 +1113,48 @@ function UndoIcon() {
       <path d="M5.5 4 2.5 7l3 3" /><path d="M2.8 7h6.7a3.5 3.5 0 0 1 0 7H7.5" />
     </svg>
   );
+}
+
+// ───────── 왜 추천했나요: 겹친 칸을 문장으로 (D109) ─────────
+//   "소프트웨어 프로토타입 ← 소프트웨어" 대신, 내 기록 키워드별로 묶어서 이 학과·직무가 보는 것과 어떻게 이어지는지
+function Overlap({ items, what }: { items: { axis: string; via: string[] }[]; what: string }) {
+  const groups = new Map<string, string[]>();
+  const alone: string[] = [];
+  for (const it of items) {
+    if (!it.via.length) { alone.push(it.axis); continue; }
+    const k = it.via.join(", ");
+    groups.set(k, [...(groups.get(k) ?? []), it.axis]);
+  }
+  const q = (xs: string[]) => xs.map((x, i) => <span key={x}>{i > 0 && " · "}<b>{x}</b></span>);
+  return (
+    <ul className="why-list">
+      {[...groups].map(([via, axes]) => (
+        <li key={via}>
+          내 기록의 <em>{via}</em>{hasBatchim(via) ? "이" : "가"} 이 {what}에서 중요하게 보는 {q(axes)}{josa(axes[axes.length - 1])} 이어져요.
+        </li>
+      ))}
+      {alone.length > 0 && <li>이 {what}에서 중요하게 보는 {q(alone)}{josaObj(alone[alone.length - 1])} 내 기록에서도 다뤘어요.</li>}
+    </ul>
+  );
+}
+const hasBatchim = (w: string) => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 !== 0; };
+const josa = (w: string) => (hasBatchim(w) ? "과" : "와");
+const josaObj = (w: string) => (hasBatchim(w) ? "을" : "를");
+
+/** "PDF 26, 27, 28, 72, 75, 89" → "PDF 26–28, 72, 75쪽 외 1곳" (긴 쪽 목록이 칸을 밀어내지 않게, D109) */
+function pagesShort(page: string): string {
+  const nums = [...page.matchAll(/\d+/g)].map((m) => Number(m[0]));
+  if (nums.length < 3) return page;
+  const runs: [number, number][] = [];
+  for (const n of [...new Set(nums)].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1];
+    if (last && n === last[1] + 1) last[1] = n; else runs.push([n, n]);
+  }
+  const txt = runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`));
+  return `PDF ${txt.slice(0, 3).join(", ")}쪽${txt.length > 3 ? ` 외 ${txt.length - 3}곳` : ""}`;
+}
+/** 추출 상태 메모는 학생 말로 */
+function trackNote(note?: string | null): string {
+  if (!note) return "";
+  return note.replace(/한 번만 추출됨/g, "원문 확인 권장");
 }

@@ -140,7 +140,7 @@ export function ProjectDock({ project, notes, loc, onOpenNote, onAdd, onClose }:
         <h3>{project.title}</h3>
         <div className="nd-actions">
           <Link className="btn sm" href={`/projects/${project.id}?tab=gnotes`}>프로젝트 관리</Link>
-          <button className="btn sm primary" onClick={onAdd}><Icon name="plus" />노트 추가</button>
+          <button className="btn sm primary" onClick={onAdd}><Icon name="plus" />진로탐색 노트 추가</button>
           <button className="icon-btn" onClick={onClose} aria-label="닫기"><Icon name="x" /></button>
         </div>
       </div>
@@ -155,7 +155,7 @@ export function ProjectDock({ project, notes, loc, onOpenNote, onAdd, onClose }:
           ))}
         </div>
       ) : (
-        <div className="nd-empty">아직 진로탐색 노트가 없어요. <b>+ 노트 추가</b>로 계획이나 궁금한 것을 가볍게 적어 봐요.</div>
+        <div className="nd-empty">아직 진로탐색 노트가 없어요. <b>+ 진로탐색 노트 추가</b>로 계획이나 궁금한 것을 가볍게 적어 봐요.</div>
       )}
     </section>
   );

@@ -1686,3 +1686,18 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .mode-opt.on b{color:var(--primary)}
 .mode-opt.quiet b{font-weight:600;color:var(--sub)}
 .mode-sep{height:1px;margin:5px 6px;background:#EDF1F8}
+
+/* ───────── 진로 탐색 오른쪽 칸: 왜 추천했나요 · 링크 위치 · 모집요강 전형 목록 (D109) ───────── */
+.why-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:8px}
+.why-list li{position:relative;padding:10px 12px 10px 30px;border-radius:12px;background:#F6F9FE;border:1px solid #E3ECF9;font-size:12.5px;line-height:1.6;color:var(--sub);word-break:keep-all}
+.why-list li::before{content:"";position:absolute;left:13px;top:17px;width:6px;height:6px;border-radius:50%;background:var(--primary);box-shadow:0 0 0 3px rgba(44,108,203,.14)}
+.why-list em{font-style:normal;font-weight:700;color:var(--navy)}
+.why-list b{font-weight:700;color:var(--primary)}
+.panel-btns.panel-link{margin-top:8px}
+.panel-btns.panel-link .btn svg{width:13px;height:13px;margin-right:4px}
+/* 전형 이름 · 설명 · 쪽을 한 줄씩: 쪽 목록이 길어도 이름 칸이 좁아지지 않게 */
+.adm-tracks li{display:flex;flex-direction:column;gap:2px;grid-template-columns:none;padding:8px 0;border-top:1px solid rgba(169,195,236,.35)}
+.adm-tracks li:first-child{border-top:0;padding-top:2px}
+.adm-tracks b{word-break:keep-all}
+.adm-tracks span{word-break:keep-all}
+.adm-tracks small{align-self:flex-start;white-space:normal;margin-top:1px}

@@ -31,6 +31,8 @@ export interface ExNode {
   breadth?: number;
   depth?: number;
   tags?: string[];
+  /** 겹친 부분을 문장으로: 이 학과·직무가 보는 칸(axis)과 그 칸을 붙게 한 내 기록 키워드(via) (D109) */
+  overlap?: { axis: string; via: string[] }[];
   /** 근거가 된 내 프로젝트 id */
   evidence: string[];
   /** 대학 → 학과 id, 채용공고 → 직무 id */
@@ -40,7 +42,7 @@ export interface ExNode {
   links?: { label: string; url: string }[];
   /** 준비 정보: 포트폴리오 서식으로 이어지기 / 체크리스트 */
   tpl?: "portfolio-project" | "altform-dongguk-2027";
-  action?: "todo";
+  action?: "todo" | "checklist";
   /** 스크랩할 때 쓰는 DB 종류 (시연 모드에서는 없음) */
   scrapType?: "major" | "job" | "university";
   /** 대학: 거캠(검정고시·대안학교) 학생 지원 가능 정보 (admission_rules, 모집요강 원문 기준 · 판단기록 D37) */
@@ -146,6 +148,7 @@ function side(
       breadth: r.breadth,
       depth: r.depth,
       tags: r.matched.slice(0, 6).map(label),
+      overlap: r.matched.slice(0, 6).map((code) => ({ axis: tagLabel(code, dict), via: (via.get(code) ?? []).slice(0, 3) })),
       evidence: r.evidence,
       scrapType: kind === "college" ? "major" : "job",
       links: kind === "career" ? jobSearchLinks(p.name) : undefined,
