@@ -54,13 +54,25 @@ export async function signup(formData: FormData) {
     password,
     options: { data: { name }, emailRedirectTo: `${origin}/auth/confirm` },
   });
-  if (error) {
+  const already = error ? /registered|exists/i.test(error.message) : !data.session && !data.user?.identities?.length;
+  if (error && !already) {
     console.error("회원가입 실패:", error.message);
-    back(/registered|exists/i.test(error.message) ? "이미 가입한 이메일이에요." : "가입하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    back("가입하지 못했어요. 잠시 후 다시 시도해 주세요.");
   }
-  // 이메일 확인을 켜 둔 경우: 세션 없이 확인 메일만 간다. 이미 가입한 메일이면 identities 가 비어 온다
+  // '이미 가입'이어도 메일 확인을 안 한 가입일 수 있다 (D123): 확인 메일을 다시 보내 보고, 보내지면 메일 확인 화면으로.
+  //   확인까지 끝난 계정이면 보내기가 거절되므로 그때만 '이미 가입' 안내
+  if (already) {
+    const { error: resendError } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: `${origin}/auth/confirm` } });
+    if (!resendError) {
+      await rememberSignupEmail(email);
+      redirect("/signup?sent=3");
+    }
+    console.info("가입: 이미 있는 이메일 · 다시 보내기 결과:", resendError.message);
+    if (/rate|seconds/i.test(resendError.message)) back("조금 전에 확인 메일을 보냈어요. 메일함(스팸함 포함)을 확인하고, 1분쯤 뒤에 다시 시도해 주세요.");
+    back("이미 가입을 마친 이메일이에요. 로그인하거나, 비밀번호가 기억나지 않으면 비밀번호 찾기를 해 주세요.");
+  }
+  // 이메일 확인을 켜 둔 경우: 세션 없이 확인 메일만 간다
   if (!data.session) {
-    if (!data.user?.identities?.length) back("이미 가입한 이메일이에요.");
     await rememberSignupEmail(email);
     redirect("/signup?sent=1");
   }

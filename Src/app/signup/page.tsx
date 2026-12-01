@@ -19,11 +19,12 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
             <small>확인 메일을 보낸 주소</small>
             <b>{email}</b>
           </div>
-          <p className="lg-hint">가입한 이 기기·브라우저에서 메일을 열면 가장 확실해요. 안 보이면 스팸함도 봐 주세요.</p>
+          <p className="lg-hint">메일이 안 보이면 <b>스팸함</b>도 봐 주세요. 휴대폰 등 다른 기기에서 링크를 눌러도 확인되고, 그 뒤 로그인하면 돼요.</p>
           {sent === "2" && !error && <p className="lg-msg notice">메일을 한 번 더 보냈어요.</p>}
+          {sent === "3" && !error && <p className="lg-msg notice">아직 메일 확인을 안 한 가입이 있어서 확인 메일을 다시 보냈어요. 이미 확인했다면 바로 로그인하면 돼요.</p>}
           {error && <p className="lg-msg error">{error}</p>}
           <SubmitButton label="메일 다시 보내기" pendingLabel="보내는 중" />
-          <p className="lg-alt"><Link href="/signup">이메일을 잘못 적었어요</Link></p>
+          <p className="lg-alt"><Link href="/login">확인했어요 · 로그인하기</Link> · <Link href="/signup">이메일을 잘못 적었어요</Link></p>
         </form>
       </LoginStage>
     );
