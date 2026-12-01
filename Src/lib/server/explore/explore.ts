@@ -3,7 +3,7 @@ import type { Db } from "../auth";
 import { matching, tagLabel } from "../keywords/meta";
 import { postingKeyword, postingNodes, searchPostings } from "./postings";
 import { publicPostingsForJobs, type PublicPostingWithFiles } from "./publicPostings";
-import type { SimilarPick, SimilarState } from "./similar";
+import { similarMeta, type SimilarPick, type SimilarState } from "./similar";
 
 /**
  * 진로 탐색 그래프에 쓰는 실제 추천 데이터.
@@ -82,7 +82,12 @@ export interface ExploreSide {
   profileCount: number;
 }
 
-export interface ExploreData { college: ExploreSide; career: ExploreSide; demo: boolean }
+/** 점수 관점마다 보내는 순위 수: 화면은 5개씩, '다음 순위'로 6–10·11–15위 (D108) */
+export const RANKS_PER_LENS = 15;
+/** '기록과 닮은' AI 다시 추천 상태 (D108) */
+export interface SimilarMeta { left: number; limit: number; undo: { college: boolean; career: boolean } }
+
+export interface ExploreData { college: ExploreSide; career: ExploreSide; demo: boolean; similar?: SimilarMeta }
 
 export const ROOTS = {
   college: { id: "college-root", kind: "root", label: "대학 진학", sub: "프로젝트 기반 학과 탐색", evidence: [] } as ExNode,
@@ -109,7 +114,7 @@ function side(
   via: Map<string, string[]> = new Map(),
   axisWeight?: (code: string) => number,
   selfChosen?: Set<string>,
-  max = 5,
+  max = RANKS_PER_LENS,
 ): { side: ExploreSide; picked: ProfileRow[] } {
   const root = { ...ROOTS[kind], evidence: projectTags.map((p) => p.id) };
   const profiles = latest(rows);
@@ -345,14 +350,16 @@ export async function loadExplore(db: Db, projectTags: ProjectTags[], dict: Rule
   // 추천 직무의 채용공고: 공공기관(진행 중, 최신순) + 사람인(키가 있을 때). 실패하면 빈 목록 → 화면은 검색 링크
   if (career.side.children.length) {
     const jobs = [...new Map(Object.values(career.side.lenses ?? {}).flat().map((j) => [j.id, j])).values()];
+    // 바깥 검색(사람인)은 관점마다 1–5위만: 다음 순위까지 다 부르면 호출이 세 배가 된다. 6위부터는 공공기관 공고 + 검색 링크
+    const top = new Set(Object.values(career.side.lenses ?? {}).flatMap((l) => l.slice(0, 5).map((j) => j.id)));
     const [pub, pri] = await Promise.all([
       publicPostingsForJobs(db, jobs.map((job) => ({ name: job.label, code: job.code }))),
-      Promise.all(jobs.map((job) => (process.env.SARAMIN_ACCESS_KEY ? searchPostings(postingKeyword(job.label)) : Promise.resolve([])))),
+      Promise.all(jobs.map((job) => (process.env.SARAMIN_ACCESS_KEY && top.has(job.id) ? searchPostings(postingKeyword(job.label)) : Promise.resolve([])))),
     ]);
     jobs.forEach((job, i) => {
       const nodes = [...publicNodes(job, pub[i].items), ...postingNodes(job, pri[i])];
       if (nodes.length) career.side.next[job.id] = nodes;
     });
   }
-  return { college: college.side, career: career.side, demo: false };
+  return { college: college.side, career: career.side, demo: false, similar: similar ? similarMeta(similar) : undefined };
 }

@@ -1646,3 +1646,43 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .pf-changed-a{display:flex;gap:6px;flex:none}
 @media (max-width:720px){.pf-changed{flex-wrap:wrap}.pf-changed-a{width:100%;justify-content:flex-end}}
 .ord-item .ord-dot{display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:#F2B705;vertical-align:middle;box-shadow:0 0 0 2px #FFF4CC}
+
+/* ───────── 진로 탐색 도구 줄: 다음 순위 · AI로 다시 추천 · 길 바꾸기 (D108) ───────── */
+.lm .tool-btn.ex-rank,.lm .tool-btn.ex-ai,.lm .tool-btn.ex-undo{display:inline-flex;align-items:center;gap:6px}
+.lm .tool-btn .ex-left{margin-left:2px;padding:1px 6px;border-radius:6px;background:#F1F4F9;color:var(--sub);font-size:10.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.lm .tool-btn.ex-ai{position:relative;border-color:#C9D9F3;background:linear-gradient(180deg,#fff 0,#F4F8FF 100%);color:var(--primary)}
+.lm .tool-btn.ex-ai svg{width:15px;height:15px;color:var(--primary)}
+.lm .tool-btn.ex-ai:hover:not(:disabled){border-color:var(--primary);box-shadow:0 0 0 3px rgba(44,108,203,.10)}
+.lm .tool-btn.ex-ai:hover:not(:disabled) svg{animation:ex-twinkle .9s ease}
+.lm .tool-btn.ex-ai .ex-left{background:var(--lav);color:var(--primary)}
+.lm .tool-btn.ex-ai.busy{cursor:progress;opacity:1;color:var(--primary)}
+.lm .tool-btn.ex-ai.busy svg{animation:ex-twinkle 1.2s ease-in-out infinite}
+.lm .tool-btn.ex-ai:disabled:not(.busy){opacity:.5}
+@keyframes ex-twinkle{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.18) rotate(12deg)}}
+.lm .tool-btn .dots{display:inline-flex;width:1.3em}
+.lm .tool-btn .dots i{font-style:normal;opacity:0;animation:ex-dot 1.2s infinite}
+.lm .tool-btn .dots i:nth-child(2){animation-delay:.2s}
+.lm .tool-btn .dots i:nth-child(3){animation-delay:.4s}
+@keyframes ex-dot{0%,15%{opacity:0}30%,80%{opacity:1}100%{opacity:0}}
+.lm .tool-btn.ex-undo{color:var(--sub);border-style:dashed}
+.lm .tool-btn.ex-undo:hover:not(:disabled){color:var(--navy);border-style:solid}
+@media (prefers-reduced-motion:reduce){.lm .tool-btn.ex-ai svg,.lm .tool-btn .dots i{animation:none!important;opacity:1}}
+
+.mode-crumb{position:relative;display:inline-flex}
+.lm .mode-crumb-btn{display:inline-flex;align-items:center;gap:4px;padding-right:7px}
+.mode-crumb-chev{display:inline-grid;place-items:center;width:18px;height:18px;margin:-2px -2px -2px 0;border-radius:6px}
+.mode-crumb-chev svg{width:12px;height:12px;opacity:.8}
+.lm .mode-crumb-btn:not(.current) .mode-crumb-chev:hover{background:#EEF2F9}
+.lm .mode-crumb-btn.current .mode-crumb-chev:hover{background:rgba(255,255,255,.18)}
+.mode-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:20;width:240px;padding:6px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 12px 32px rgba(27,42,74,.16);animation:popin .14s ease}
+.mode-opt{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:10px;background:none;font:inherit;text-align:left;cursor:pointer}
+.mode-opt>span:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.mode-opt b{font-size:13px;color:var(--navy)}
+.mode-opt small{font-size:11px;color:var(--hint)}
+.mode-opt-ico{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:8px;background:#F4F7FC;font-size:14px;color:var(--sub)}
+.mode-opt>svg{width:14px;height:14px;color:var(--primary)}
+.mode-opt:hover{background:#F3F6FC}
+.mode-opt.on{background:var(--lav)}
+.mode-opt.on b{color:var(--primary)}
+.mode-opt.quiet b{font-weight:600;color:var(--sub)}
+.mode-sep{height:1px;margin:5px 6px;background:#EDF1F8}

@@ -12,7 +12,7 @@ import { GraphHint, LockButton, pinchOf, useGraphControl, ZoomControls } from "@
 import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createNote, moveNote, saveExplorePlace } from "@/app/(app)/graph/actions";
+import { createNote, moveNote, rerollSimilarAction, saveExplorePlace, undoSimilarAction } from "@/app/(app)/graph/actions";
 import { STATUS_LABEL, ym } from "@/components/projects/format";
 import { Icon } from "@/components/ui/Icon";
 import { Notice } from "@/components/ui/Notice";
@@ -58,6 +58,7 @@ const STATUS_TEXT: Record<string, (kind: string) => string> = {
 const snap = (v: number) => Math.max(240, Math.round(v / 40) * 40);
 const short = (s: string, n = 14) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
+const RANK_STEP = 5;
 const LENS_HINT: Record<LensKey, string> = {
   overall: "넓이와 깊이를 함께 본 점수",
   similar: "커리어넷 학과·직업 1,000여 곳 중 내 프로젝트와 이어지는 곳 (AI 가 이유와 함께 고름)",
@@ -69,10 +70,15 @@ const LENS_HINT: Record<LensKey, string> = {
 export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, open }: Props) {
   // 추천 관점: 고른 관점의 추천으로 각 쪽의 children 을 바꿔 끼운다 (나머지 그래프 로직은 그대로)
   const [lens, setLens] = useState<LensKey>("overall");
+  // 점수 관점은 15위까지 받아 5개씩 보여 준다: 0 → 1–5위, 1 → 6–10위, 2 → 11–15위 (D108)
+  const [rankPage, setRankPage] = useState(0);
   const data = useMemo<ExploreData>(() => {
-    const pick = (s: ExploreData["college"]) => (s.lenses?.[lens]?.length ? { ...s, children: s.lenses[lens]! } : s);
+    const pick = (s: ExploreData["college"]) => {
+      const list = s.lenses?.[lens]?.length ? s.lenses[lens]! : s.children;
+      return { ...s, children: lens === "similar" ? list : list.slice(rankPage * RANK_STEP, rankPage * RANK_STEP + RANK_STEP) };
+    };
     return { ...raw, college: pick(raw.college), career: pick(raw.career) };
-  }, [raw, lens]);
+  }, [raw, lens, rankPage]);
   const router = useRouter();
   const toast = useToast();
   const { isScrapped } = useStudent();
@@ -218,15 +224,48 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
     }, ms);
   }
   function chooseMode(m: Mode) {
-    setMode(m); setPath([]); setMoved({}); setPostings(null);
+    setMode(m); setPath([]); setMoved({}); setPostings(null); setRankPage(0);
     generate(1200);
   }
   function reset() {
+    setRankPage(0);
     setMode(null); setPath([]); setSel(null); setDock(null); setPostings(null); setMoved({});
   }
-  function back() {
-    if (!mode || !path.length) return;
-    setPath((p) => p.slice(0, -1)); setSel(null); setDock(null); setPostings(null);
+  // ───── 다음 순위 · AI로 다시 추천 (D108)
+  const rankTotal = mode ? (raw[mode].lenses?.[lens]?.length ?? raw[mode].children.length) : 0;
+  const rankPages = Math.max(1, Math.ceil(rankTotal / RANK_STEP));
+  function nextRank() {
+    setRankPage((p) => (p + 1) % rankPages);
+    setPath([]); setPostings(null); setMoved({});
+    generate(450);
+  }
+  const [rerolling, setRerolling] = useState(false);
+  // 새 추천이 서버에서 도착한(raw 가 바뀐) 뒤에 그래프를 펼친다. 먼저 펼치면 옛 목록이 잠깐 보였다가 바뀐다
+  const afterData = useRef<string | null>(null);
+  useEffect(() => {
+    if (afterData.current === null) return;
+    const msg = afterData.current;
+    afterData.current = null;
+    setPath([]); setPostings(null); setMoved({});
+    generate(350);
+    setRerolling(false);
+    if (msg) toast(msg);
+  }, [raw]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function reroll() {
+    if (!mode || rerolling) return;
+    setRerolling(true);
+    const r = await rerollSimilarAction(mode);
+    if (!r.ok) { setRerolling(false); toast(r.message); return; }
+    afterData.current = r.data && r.data.left > 0 ? `새 추천이에요 · 오늘 ${r.data.left}번 더 할 수 있어요` : "새 추천이에요 · 오늘 다시 추천은 다 썼어요";
+    router.refresh();
+  }
+  async function undoReroll() {
+    if (!mode || rerolling) return;
+    setRerolling(true);
+    const r = await undoSimilarAction(mode);
+    if (!r.ok) { setRerolling(false); toast(r.message); return; }
+    afterData.current = "이전 추천으로 돌아왔어요";
+    router.refresh();
   }
   function selectNode(node: ExNode) {
     if (!mode || revealing) return;
@@ -459,7 +498,9 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
               {!mode ? <span className="lm-crumb current">탐색 시작</span> : crumbs.map((n, i) => (
                 <span key={n.id} style={{ display: "contents" }}>
                   {i > 0 && <span className="crumb-sep">›</span>}
-                  <button className={"lm-crumb" + (i === crumbs.length - 1 ? " current" : "")} onClick={() => selectNode(n)} aria-label={`${n.label}(으)로 이동`}>{n.label}</button>
+                  {i === 0
+                    ? <ModeCrumb mode={mode} current={crumbs.length === 1} onRoot={() => selectNode(n)} onMode={(m) => (m === mode ? selectNode(n) : chooseMode(m))} onReset={reset} />
+                    : <button className={"lm-crumb" + (i === crumbs.length - 1 ? " current" : "")} onClick={() => selectNode(n)} aria-label={`${n.label}(으)로 이동`}>{n.label}</button>}
                 </span>
               ))}
             </div>
@@ -468,14 +509,32 @@ export function ExploreGraph({ data: raw, projects, notes: initialNotes, place, 
               <LensPicker
                 lens={lens}
                 has={(k) => !!data[mode].lenses?.[k]?.length}
-                onPick={(k) => { setLens(k); setPath([]); setSel(null); setPostings(null); setMoved({}); }}
+                onPick={(k) => { setLens(k); setRankPage(0); setPath([]); setSel(null); setPostings(null); setMoved({}); }}
               />
             )}
             <div className="toolbar-actions">
-              {mode && path.length > 0 && <button className="tool-btn" onClick={back}>← 이전</button>}
-              {/* 다시 탐색: 고른 길(대학·취업)의 처음으로 돌아가 추천을 다시 펼친다. 처음부터: 길 고르기부터 (D098) */}
-              {mode && <button className="tool-btn" disabled={revealing || loading} onClick={() => { setPath([]); setPostings(null); setMoved({}); generate(700); }} title="이 길의 추천을 처음부터 다시 펼쳐요">↻ 다시 탐색</button>}
-              <button className="tool-btn" onClick={reset}>처음부터</button>
+              {/* '처음부터'는 경로 첫 칸(대학 진학 ▾)으로, '이전'은 경로 칸으로 (D108) */}
+              {mode && !demo && lens === "similar" && raw.similar && (
+                <>
+                  {raw.similar.undo[mode] && (
+                    <button className="tool-btn ex-undo" disabled={rerolling || revealing || loading} onClick={undoReroll} title="AI로 다시 추천하기 전 목록으로 돌아가요">
+                      <UndoIcon />이전 추천으로
+                    </button>
+                  )}
+                  <button className={"tool-btn ex-ai" + (rerolling ? " busy" : "")} disabled={rerolling || revealing || loading || raw.similar.left <= 0} onClick={reroll} aria-live="polite"
+                    title={raw.similar.left > 0 ? `지금 보이는 곳을 빼고 AI 가 다시 골라요 · 오늘 ${raw.similar.left}번 남음` : "오늘은 다 썼어요 · 내일 다시 할 수 있어요"}>
+                    <Icon name="sparkle" />
+                    {rerolling ? <>추천 중<span className="dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></> : "AI로 다시 추천"}
+                    {!rerolling && <small className="ex-left">{raw.similar.left}/{raw.similar.limit}</small>}
+                  </button>
+                </>
+              )}
+              {mode && lens !== "similar" && rankTotal > RANK_STEP && (
+                <button className="tool-btn ex-rank" disabled={revealing || loading} onClick={nextRank} title="다음 순위의 추천을 보여 줘요 (끝까지 보면 다시 1위부터)">
+                  <RankIcon />{rankPage + 1 < rankPages ? "다음 순위" : "1위부터"}
+                  <small className="ex-left">{rankPage * RANK_STEP + 1}–{Math.min(rankTotal, (rankPage + 1) * RANK_STEP)}위</small>
+                </button>
+              )}
               <LockButton c={control} inline />
             </div>
           </div>
@@ -966,5 +1025,63 @@ function AdmissionBox({ a }: { a?: ExNode["admission"] }) {
       )}
       {a.sourceUrl && <a className="adm-src" href={a.sourceUrl} target="_blank" rel="noreferrer">모집요강 원문(PDF) 보기</a>}
     </div>
+  );
+}
+
+// ───────── 경로 첫 칸: 대학 진학 ▾ / 취업 ▾ (D108) ─────────
+//   누르면 길을 바꾸거나 탐색 시작 화면으로. 이 길 안쪽에 있으면 이름을 눌러 이 길 처음으로 돌아간다.
+function ModeCrumb({ mode, current, onRoot, onMode, onReset }: { mode: Mode; current: boolean; onRoot: () => void; onMode: (m: Mode) => void; onReset: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", out);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", out); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const label = mode === "college" ? "대학 진학" : "취업";
+  return (
+    <span className="mode-crumb" ref={box}>
+      <button className={"lm-crumb mode-crumb-btn" + (current ? " current" : "")} aria-haspopup="menu" aria-expanded={open}
+        onClick={() => (current ? setOpen((v) => !v) : onRoot())} title={current ? "길 바꾸기" : `${label} 처음으로`}>
+        {label}
+        <span className="mode-crumb-chev" role="presentation" onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}><Icon name="chevD" /></span>
+      </button>
+      {open && (
+        <div className="mode-pop" role="menu" aria-label="탐색 길">
+          {(["college", "career"] as const).map((m) => (
+            <button key={m} role="menuitemradio" aria-checked={m === mode} className={"mode-opt" + (m === mode ? " on" : "")} onClick={() => { setOpen(false); onMode(m); }}>
+              <span className="mode-opt-ico" aria-hidden="true">{m === "college" ? "🎓" : "💼"}</span>
+              <span><b>{m === "college" ? "대학 진학" : "취업"}</b><small>{m === "college" ? "추천 학과 → 개설 대학" : "추천 직무 → 채용공고"}</small></span>
+              {m === mode && <Icon name="check" />}
+            </button>
+          ))}
+          <div className="mode-sep" />
+          <button role="menuitem" className="mode-opt quiet" onClick={() => { setOpen(false); onReset(); }}>
+            <span className="mode-opt-ico" aria-hidden="true">↺</span><span><b>탐색 시작 화면으로</b></span>
+          </button>
+        </div>
+      )}
+    </span>
+  );
+}
+
+/** 순위 목록 + 아래 화살표: '다음 순위' (AI 가 아니라 점수 순서) */
+function RankIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 3.5h6M2.5 7h6M2.5 10.5h4" />
+      <path d="M12 3v9.5M9.8 10.3 12 12.5l2.2-2.2" />
+    </svg>
+  );
+}
+/** 되돌리기 화살표: '이전 추천으로' */
+function UndoIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5.5 4 2.5 7l3 3" /><path d="M2.8 7h6.7a3.5 3.5 0 0 1 0 7H7.5" />
+    </svg>
   );
 }
