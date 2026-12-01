@@ -42,6 +42,8 @@ export async function runImportInBackground(id: string) {
     return { import: await gcam.getBrief(supabase, id) };
   });
   if (r.ok) after(() => runAndRefresh(supabase, userId, id));
+  // 시작부터 안 되는 파일(쪽 수 초과·PDF 아님·파일 없음)은 '읽는 중'으로 남기지 않는다 (D133)
+  else await gcam.discardImport(supabase, id).catch(() => undefined);
   return r;
 }
 
@@ -60,11 +62,28 @@ export async function pollImport(id: string) {
   const quiet = Date.now() - new Date(v.updated_at).getTime();
   // 읽다가 멈춤 · 다 읽고 자동 저장 전에 멈춤(새 초안만) · 저장하다 멈춤(5분) → 그 자리에서 다시 돌린다
   const stuck = gcam.isStale(v) || (v.status === "ready" && v.auto === true && quiet > 30_000) || (v.status === "saving" && quiet > 5 * 60_000);
+  // 칩은 가장 최근 하나만 확인한다: 함께 올린 다른 회고록이 멈춰 있으면 같이 깨운다 (D133)
+  const others = await gcam.staleImportIds(supabase, id).catch(() => [] as string[]);
+  for (const other of others) {
+    await supabase.from("imports").update({ status: "reading" }).eq("id", other).eq("status", "reading");
+    after(() => runAndRefresh(supabase, userId, other));
+  }
   if (stuck) {
     // 다시 돌리기 전에 updated_at 을 지금으로: 4초마다 오는 다음 확인이 일꾼을 또 만들지 않게
     await supabase.from("imports").update({ status: v.status }).eq("id", id).eq("status", v.status);
     after(() => runAndRefresh(supabase, userId, id));
   }
+  return r;
+}
+
+/** 실패로 멈춘 가져오기를 학생이 다시 시도 (D133): 실패 표시를 지우고 일꾼을 다시 돌린다 */
+export async function retryImport(id: string) {
+  const { supabase, userId } = await requireUser();
+  const r = await attempt(async () => {
+    await gcam.clearFailure(supabase, id);
+    return { import: await gcam.getBrief(supabase, id) };
+  });
+  if (r.ok) after(() => runAndRefresh(supabase, userId, id));
   return r;
 }
 

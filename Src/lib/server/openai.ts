@@ -17,7 +17,9 @@ export interface Usage {
   problems?: string[];
 }
 
-/** Responses API + 구조화 출력(JSON schema). 네트워크·5xx 오류는 한 번 다시 시도한다. */
+import { apiRetryDelayMs } from "../core/gcam-import/failure.ts";
+
+/** Responses API + 구조화 출력(JSON schema). 요청이 몰림(429)·서버 오류(5xx)는 잠깐 기다렸다 3번까지 다시 보낸다 (D133). */
 export async function callJson<T>(
   stage: string,
   schema: object,
@@ -41,7 +43,14 @@ export async function callJson<T>(
         text: { format: { type: "json_schema", name: stage, strict: true, schema } },
       }),
     });
-    if (res.status >= 500 && attempt === 0) continue;
+    if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+      const peek = await res.clone().json().catch(() => null);
+      // 크레딧 소진은 기다려도 풀리지 않는다
+      if (peek?.error?.code !== "insufficient_quota") {
+        await new Promise((r) => setTimeout(r, apiRetryDelayMs(attempt, res.headers.get("retry-after"))));
+        continue;
+      }
+    }
     const body = await res.json();
     if (!res.ok) throw new Error(`OpenAI 오류 (${res.status}): ${body.error?.message ?? "알 수 없음"}`);
     if (body.status !== "completed") throw new Error(`OpenAI 응답이 끝나지 않았어요: ${body.incomplete_details?.reason ?? body.status}`);

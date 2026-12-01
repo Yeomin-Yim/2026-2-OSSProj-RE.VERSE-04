@@ -57,7 +57,7 @@ export async function ocrPages(pdf: Uint8Array, from: number, to: number, effort
   const { json, usage } = await callJson<{ units: OcrUnit[] }>("ocr", OCR_SCHEMA, [
     { type: "input_text", text: OCR_PROMPT },
     ...images,
-  ], effort);
+  ], effort, AbortSignal.timeout(90_000)); // 한 쪽에 보통 4초. 응답이 안 오면 끊고 다시 (D133)
   return { units: json.units, usage: { ...usage, pages: [from, to] as [number, number] } };
 }
 

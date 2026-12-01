@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  answerImportAsk, discardImport, getActiveImport, importNoteText, importProjectNotes, setImportHints, markImportSeen, pollImport, runImportInBackground, saveReadyImport, startImport, undoImport,
+  answerImportAsk, discardImport, getActiveImport, importNoteText, importProjectNotes, setImportHints, markImportSeen, pollImport, retryImport, runImportInBackground, saveReadyImport, startImport, undoImport,
 } from "@/app/(app)/projects/importActions";
 import type { ImportBrief } from "@/lib/server/gcam-import/import";
 import type { ImportResult } from "@/lib/server/gcam-import/draft";
@@ -31,6 +31,7 @@ const POLL_MS = 3000;
 /** 확인할 노트는 한 번에 2개까지 (설계 원칙) */
 const ASK_AT_ONCE = 2;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const UPLOAD_FAILED = "PDF를 끝까지 올리지 못했어요. 인터넷 연결을 확인한 뒤 같은 파일을 다시 골라 주세요. 지금까지 쓴 기록은 그대로예요.";
 
 type Phase =
   | { k: "pick" }
@@ -87,6 +88,8 @@ export function ImportModal({ onClose }: Props) {
   /** 서버 상태에 맞는 화면으로 */
   const show = useCallback((b: ImportBrief) => {
     setBrief(b);
+    // 읽다가 실패해 멈춤 (D133): 기다리게 두지 않고 안내와 버튼을 보여 준다
+    if (b.status === "reading" && b.failure) { setPhase({ k: "error", message: b.failure.message, canRetry: !b.failure.missing }); return; }
     if (b.status === "saved" && b.result) {
       if (b.result.undone) { setPhase({ k: "pick" }); return; }
       setPhase({ k: "result", brief: b, result: b.result });
@@ -108,7 +111,7 @@ export function ImportModal({ onClose }: Props) {
         if (!r.ok) { setPhase({ k: "error", message: r.message, canRetry: true }); return; }
         announceImport(r.import);
         show(r.import);
-        if (r.import.status === "saved" || (r.import.status === "ready" && !r.import.auto)) return;
+        if (r.import.status === "saved" || (r.import.status === "ready" && !r.import.auto) || r.import.failure) return;
         await sleep(POLL_MS);
       }
     } catch {
@@ -128,7 +131,8 @@ export function ImportModal({ onClose }: Props) {
         for (const item of pending) {
           const r = await pollImport(item.id!);
           if (!alive.current) return;
-          if (!r.ok) { patchBatch(item.key, { status: "error", message: "이 파일의 진행 상태를 불러올 수 없어요" }); continue; }
+          if (!r.ok) { patchBatch(item.key, { status: "error", message: r.message }); continue; }
+          if (r.import.status === "reading" && r.import.failure) { patchBatch(item.key, { name: r.import.file_name, status: "error", message: r.import.failure.message }); continue; }
           patchBatch(item.key, { name: r.import.file_name, status: r.import.status === "saved" ? "saved" : "reading", seen: !!r.import.result?.seen, message: r.import.status === "saved" ? "프로젝트로 정리했어요" : r.import.page_count ? `${r.import.pages_done}/${r.import.page_count}쪽 읽는 중` : "읽는 중" });
           if (r.import.status === "saved") router.refresh();
         }
@@ -174,18 +178,27 @@ export function ImportModal({ onClose }: Props) {
           continue;
         }
         patchBatch(key, { status: "uploading", message: "파일을 준비하고 있어요" });
+        let createdId: string | null = null;
         try {
           const prepared = await prepareUpload(file);
           const started = await startImport(file.name);
           if (!started.ok) throw new Error(started.message);
+          createdId = started.id;
           patchBatch(key, { id: started.id, message: prepared.note });
-          await uploadResumable(prepared.file, { ...started, mime: "application/pdf" }, (progress) => patchBatch(key, { progress }));
+          try {
+            await uploadResumable(prepared.file, { ...started, mime: "application/pdf" }, (progress) => patchBatch(key, { progress }));
+          } catch {
+            throw new Error(UPLOAD_FAILED);
+          }
+          createdId = null; // 다 올라갔다: 이제부터는 서버가 맡는다
           const run = await runImportInBackground(started.id);
           if (!run.ok) throw new Error(run.message);
           patchBatch(key, { status: "reading", progress: 100, message: "업로드 완료 · 읽는 중" });
           announceImport(run.import);
         } catch (error) {
-          patchBatch(key, { status: "error", message: error instanceof Error ? error.message : "업로드에 실패했어요" });
+          // 올리다 끊겼으면 빈 가져오기가 '읽는 중'으로 남지 않게 바로 지운다 (D133)
+          if (createdId) void discardImport(createdId).catch(() => undefined);
+          patchBatch(key, { id: undefined, status: "error", message: error instanceof Error ? error.message : UPLOAD_FAILED });
         }
       }
     } finally {
@@ -207,6 +220,7 @@ export function ImportModal({ onClose }: Props) {
     if (file.size > MAX_BYTES) return setFileError(`파일 하나당 50MB까지 올릴 수 있어요. (이 파일은 ${(file.size / 1024 / 1024).toFixed(1)}MB)`);
 
     setPhase({ k: "uploading", fileName: file.name });
+    let createdId: string | null = null;
     try {
       setUploadProgress(0);
       setUploadNote("파일을 준비하고 있어요");
@@ -215,7 +229,9 @@ export function ImportModal({ onClose }: Props) {
       const s = await startImport(file.name);
       if (!alive.current) return;
       if (!s.ok) return setPhase({ k: "error", message: s.message, canRetry: false });
+      createdId = s.id;
       await uploadResumable(prepared.file, { ...s, mime: "application/pdf" }, setUploadProgress);
+      createdId = null;
       if (!alive.current) return;
       setId(s.id);
       // 바로 알 수 있는 실패(쪽 수 한도 등)만 기다리고, 읽기·묶기·저장은 서버가 알아서 한다
@@ -226,7 +242,8 @@ export function ImportModal({ onClose }: Props) {
       show(run.import);
       void watch(s.id);
     } catch {
-      if (alive.current) setPhase({ k: "error", message: "PDF를 올리지 못했어요. 인터넷 연결을 확인해 주세요.", canRetry: false });
+      if (createdId) void discardImport(createdId).catch(() => undefined); // 빈 가져오기를 남기지 않는다 (D133)
+      if (alive.current) setPhase({ k: "error", message: UPLOAD_FAILED, canRetry: false });
     }
   }
 
@@ -239,6 +256,16 @@ export function ImportModal({ onClose }: Props) {
       setStopAsk(false);
       restart();
       toast("가져오기를 멈췄어요");
+    });
+  }
+
+  /** 실패로 멈춘 것이면 서버에 다시 맡기고, 연결만 끊겼던 것이면 진행 상황을 다시 불러온다 */
+  function retry(importId: string) {
+    if (!brief?.failure) { void watch(importId); return; }
+    void act(() => retryImport(importId), (r) => {
+      setPhase({ k: "reading" });
+      if ("import" in r) { announceImport(r.import); setBrief(r.import); }
+      void watch(importId);
     });
   }
 
@@ -407,7 +434,7 @@ export function ImportModal({ onClose }: Props) {
           <div className="modal-actions">
             <button className="btn left" onClick={restart}>다른 파일로</button>
             <button className="btn" onClick={onClose}>닫기</button>
-            {phase.canRetry && id && <button className="btn primary" onClick={() => void watch(id)}>다시 시도</button>}
+            {phase.canRetry && id && <button className="btn primary" disabled={busy} onClick={() => retry(id)}>다시 시도</button>}
           </div>
         </>
       )}

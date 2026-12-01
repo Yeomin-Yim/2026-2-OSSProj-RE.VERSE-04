@@ -33,7 +33,7 @@ export function ImportChip({ initial }: { initial: ImportBrief | null }) {
 
   // 서버가 아직 일하는 중이면(읽기·묶기·저장) 4초마다 확인. 탭이 안 보일 때는 쉰다
   const id = brief?.id;
-  const working = !!brief && (brief.status === "reading" || brief.status === "saving" || (brief.status === "ready" && brief.auto === true));
+  const working = !!brief && !brief.failure && (brief.status === "reading" || brief.status === "saving" || (brief.status === "ready" && brief.auto === true));
   useEffect(() => {
     if (!id || !working) return;
     let stop = false;
@@ -80,6 +80,17 @@ export function ImportChip({ initial }: { initial: ImportBrief | null }) {
       <Link href="/projects?import=open" className="imp-float" role="status">
         <span className="imp-float-ico"><Icon name="file" /></span>
         <span className="imp-float-t"><b>읽어 둔 회고록이 있어요</b><small>저장할지 버릴지 골라 주세요</small></span>
+        <Icon name="chevR" />
+      </Link>
+    );
+  }
+
+  // 읽다가 실패해 멈춤 (D133): 계속 도는 표시 대신, 눌러서 안내를 보게 한다
+  if (brief.status === "reading" && brief.failure) {
+    return (
+      <Link href="/projects?import=open" className="imp-float" role="status" aria-live="polite">
+        <span className="imp-float-ico"><Icon name="file" /></span>
+        <span className="imp-float-t"><b>회고록 가져오기가 멈췄어요</b><small>{brief.failure.missing ? "눌러서 PDF를 다시 올려 주세요" : "눌러서 다시 시도할 수 있어요"}</small></span>
         <Icon name="chevR" />
       </Link>
     );

@@ -1,7 +1,7 @@
 // 거캠 회고록 가져오기: 업로드 → OCR(끊겨도 이어서) → 묶기 → 확정 저장.
 // 진행 상태는 imports 표 한 행에 있다 (supabase/migrations/0006_imports.sql). 화면이 쓰는 형식은 README.md 참고.
 
-import { cleanHints, matchHints, hash, nearlySame, noteText, textSimilarity, parseSessions, placeUnsure, sourceKeys, type AskSeed, type GcamUnit } from "@/lib/core/index.ts";
+import { IMPORT_GONE_MESSAGE, IMPORT_RETRY_DELAYS_MS, IMPORT_STALE_MS, importFailureMessage, type ImportFailure, cleanHints, matchHints, hash, nearlySame, noteText, textSimilarity, parseSessions, placeUnsure, sourceKeys, type AskSeed, type GcamUnit } from "@/lib/core/index.ts";
 import type { Db } from "../auth";
 import { createProject } from "../projects/projects";
 import { createRecord, deleteRecord, moveRecord, updateRecordText } from "../projects/records";
@@ -46,10 +46,12 @@ export interface ImportBrief {
   updated_at: string;
   /** 저장한 뒤의 결과 (D039) */
   result: ImportResult | null;
+  /** 읽다가 실패해 멈춘 이유 (D133). 있으면 화면이 안내와 버튼을 보여 준다 */
+  failure: ImportFailure | null;
   /** 이 버전에서 만든 초안인지 (아니면 예전 초안: 학생이 저장/버리기) */
   auto: boolean | null;
 }
-const BRIEF_COLUMNS = "id, file_name, status, page_count, pages_done, updated_at, result:draft->result, auto:draft->auto";
+const BRIEF_COLUMNS = "id, file_name, status, page_count, pages_done, updated_at, result:draft->result, auto:draft->auto, failure:draft->failure";
 
 /** 백그라운드 한 번에 쓰는 시간. 함수 한도(300초) 안에서 끝내고, 남은 일은 다음 kick 이 잇는다 */
 const RUN_BUDGET_MS = 250_000;
@@ -86,9 +88,44 @@ export async function activeImport(db: Db): Promise<ImportBrief | null> {
 }
 
 export async function getBrief(db: Db, id: string): Promise<ImportBrief> {
-  const { data, error } = await db.from("imports").select(BRIEF_COLUMNS).eq("id", id).single();
+  const { data, error } = await db.from("imports").select(BRIEF_COLUMNS).eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
+  if (!data) throw new Error(IMPORT_GONE_MESSAGE); // 지웠거나 다른 계정의 것 (D133)
   return data as ImportBrief;
+}
+
+/** 내 다른 가져오기 중 읽다가 멈춘 것 (진행 칩은 하나만 보므로, 확인할 때 함께 깨운다 · D133) */
+export async function staleImportIds(db: Db, exceptId: string): Promise<string[]> {
+  const before = new Date(Date.now() - IMPORT_STALE_MS).toISOString();
+  const since = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
+  const { data } = await db
+    .from("imports")
+    .select("id, failure:draft->failure")
+    .eq("status", "reading")
+    .lt("updated_at", before)
+    .gte("created_at", since)
+    .neq("id", exceptId)
+    .limit(5);
+  return ((data ?? []) as { id: string; failure: unknown }[]).filter((x) => !x.failure).map((x) => x.id);
+}
+
+/** 실패로 표시한다. 읽는 동안 draft 에는 hints 만 있으니 함께 둔다 */
+async function markFailed(db: Db, id: string, missing: boolean) {
+  const { data } = await db.from("imports").select("draft").eq("id", id).eq("status", "reading").maybeSingle();
+  if (!data) return;
+  const failure: ImportFailure = { message: importFailureMessage(missing), missing, at: new Date().toISOString() };
+  await db.from("imports").update({ draft: { ...((data.draft as object | null) ?? {}), failure } }).eq("id", id).eq("status", "reading");
+}
+
+/** 학생이 '다시 시도'를 눌렀다: 실패 표시를 지운다. 일꾼은 부른 쪽(서버 액션)이 다시 돌린다 */
+export async function clearFailure(db: Db, id: string) {
+  const { data, error } = await db.from("imports").select("draft").eq("id", id).eq("status", "reading").maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error(IMPORT_GONE_MESSAGE);
+  const { failure: _drop, ...rest } = ((data.draft as Record<string, unknown> | null) ?? {});
+  void _drop;
+  const { error: e } = await db.from("imports").update({ draft: rest }).eq("id", id).eq("status", "reading");
+  if (e) throw new Error(e.message);
 }
 
 /** 시작 전에 바로 알 수 있는 실패(쪽 수 한도·PDF 아님)를 확인한다. 학생에게 그 자리에서 알려 주기 위해 */
@@ -105,24 +142,37 @@ export async function checkImportFile(db: Db, id: string) {
 
 /**
  * 백그라운드 일꾼 (D038): ready 가 되거나 시간 예산을 다 쓸 때까지 stepImport 를 반복한다.
- * 실패하면 조용히 멈춘다 — 행은 reading 으로 남고, updated_at 이 오래되면 진행 칩이 kick 으로 다시 돌린다.
+ * 오류가 나면 5초·15초 뒤 다시 해 보고, 그래도 안 되면 실패로 표시한다 (D133). 실패 표시는 칩·창이 안내로 보여 주고,
+ * 학생이 '다시 시도'를 누를 때까지 다시 돌리지 않는다. PDF가 서버에 없으면 기다리지 않고 바로 실패로 둔다.
+ * 시간 예산을 다 써서 멈춘 것(오류 아님)은 예전처럼 진행 확인이 kick 으로 잇는다.
  */
 export async function runImport(db: Db, id: string, budgetMs = RUN_BUDGET_MS) {
   const until = Date.now() + budgetMs;
-  try {
-    const { data: source, error: sourceError } = await db.from("imports").select("file_path").eq("id", id).single();
-    if (sourceError) throw new Error(sourceError.message);
-    const pdf = await download(db, source.file_path);
-    for (;;) {
+  let pdf: Uint8Array | undefined;
+  for (let fails = 0; ; ) {
+    try {
+      if (!pdf) {
+        const { data: source, error: sourceError } = await db.from("imports").select("file_path").eq("id", id).maybeSingle();
+        if (sourceError) throw new Error(sourceError.message);
+        if (!source) return "gone"; // 학생이 멈췄다(지웠다)
+        pdf = await download(db, source.file_path);
+      }
       const v = await stepImport(db, id, pdf);
+      fails = 0;
       if (v.status === "ready" && v.draft?.auto) { await autoSave(db, id); return "saved"; }
       if (v.status !== "reading") return v.status;
       // 남은 시간이 한 단계(읽기 ≈ 25초, 묶기 ≈ 50초)보다 적으면 다음 kick 에 넘긴다
       if (until - Date.now() < 70_000) return "reading";
+    } catch (e) {
+      console.error("거캠 가져오기 백그라운드 오류:", id, e);
+      const missing = e instanceof MissingPdfError;
+      const wait = IMPORT_RETRY_DELAYS_MS[fails++];
+      if (missing || wait === undefined || until - Date.now() < wait + 70_000) {
+        await markFailed(db, id, missing).catch(() => undefined);
+        return "failed";
+      }
+      await new Promise((r) => setTimeout(r, wait));
     }
-  } catch (e) {
-    console.error("거캠 가져오기 백그라운드 중단:", id, e);
-    return "stalled";
   }
 }
 
@@ -362,9 +412,16 @@ async function existingProjects(db: Db) {
   }));
 }
 
+/** Storage 에 PDF가 없다 (업로드가 끝나지 않았거나 지워짐). 다시 해도 소용없다 */
+class MissingPdfError extends Error {}
+
 async function download(db: Db, path: string) {
   const { data, error } = await db.storage.from(BUCKET).download(path);
-  if (error) throw new Error("PDF를 찾지 못했어요. 다시 올려 주세요.");
+  if (error) {
+    const status = String((error as { status?: unknown; statusCode?: unknown }).statusCode ?? (error as { status?: unknown }).status ?? "");
+    if (/not.?found/i.test(error.message) || status === "404" || status === "400") throw new MissingPdfError(importFailureMessage(true));
+    throw new Error(`PDF를 내려받지 못했어요: ${error.message}`);
+  }
   return new Uint8Array(await data.arrayBuffer());
 }
 
