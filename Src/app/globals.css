@@ -1785,3 +1785,64 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .cmp-facts pre{font-size:11px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;max-height:400px}
 .sec-h .sec-ai.plain{color:var(--sub);border-color:var(--line);background:#fff}
 .sec-h .sec-ai.plain:hover{color:var(--navy);border-color:#B9C8E0}
+
+/* ───────── 마스코트 채팅 (베타, D113) ───────── */
+.ast-fab{position:fixed;right:22px;bottom:22px;z-index:70;display:grid;place-items:center;width:64px;height:64px;padding:0;border:0;border-radius:50%;background:radial-gradient(circle at 50% 40%,#1E2A56 0,#0F1430 70%);box-shadow:0 12px 30px -8px rgba(29,59,239,.55),0 0 0 4px rgba(255,255,255,.9);cursor:pointer;transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s}
+.ast-fab:hover{transform:translateY(-2px) scale(1.04);box-shadow:0 16px 36px -8px rgba(29,59,239,.65),0 0 0 4px #fff}
+.ast-fab.on{transform:scale(.92)}
+.ast-fab-m{display:grid;place-items:center;pointer-events:none}
+.ast-fab-tag{position:absolute;top:-4px;right:-6px;padding:2px 6px;border-radius:999px;background:#FADC67;color:#5A4300;font-size:9.5px;font-weight:900;letter-spacing:.06em;box-shadow:0 2px 6px rgba(27,42,74,.2)}
+.imp-float{right:100px}
+.ast{position:fixed;right:22px;bottom:98px;z-index:71;display:flex;flex-direction:column;width:min(380px,calc(100vw - 24px));height:min(560px,calc(100vh - 130px));border:1px solid var(--line);border-radius:20px;background:#fff;box-shadow:0 24px 60px -18px rgba(27,42,74,.38);overflow:hidden;animation:ast-in .22s cubic-bezier(.2,.8,.2,1)}
+@keyframes ast-in{from{opacity:0;transform:translateY(12px) scale(.98)}}
+.ast-head{display:flex;align-items:center;gap:8px;padding:14px 12px 12px 18px;border-bottom:1px solid #EEF2F8;background:linear-gradient(180deg,#F7FAFF,#fff)}
+.ast-who{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.ast-who b{font-size:14px;color:var(--navy)}
+.ast-beta{padding:1px 6px;border-radius:6px;background:#FFF4C2;color:#7A5A00;font-size:9.5px;font-weight:900;letter-spacing:.06em}
+.ast-who small{flex-basis:100%;font-size:11px;color:var(--hint)}
+.ast-new{height:28px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;font-size:11.5px;font-weight:700;color:var(--sub);cursor:pointer}
+.ast-new:hover:not(:disabled){color:var(--navy);border-color:#B9C8E0}
+.ast-x{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:8px;background:none;color:var(--hint);cursor:pointer}
+.ast-x:hover{background:#F1F4F9;color:var(--navy)}
+.ast-x svg{width:15px;height:15px}
+.ast-list{flex:1;overflow:auto;padding:16px 14px;display:flex;flex-direction:column;gap:12px;background:#FBFCFE}
+.ast-hello p{margin:0 0 12px;font-size:13px;line-height:1.65;color:var(--sub);word-break:keep-all}
+.ast-hello b{color:var(--navy)}
+.ast-chips{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.ast-chips button{max-width:100%;padding:8px 12px;border:1px solid #D6E3F7;border-radius:12px 12px 12px 4px;background:#fff;font:inherit;font-size:12.5px;color:var(--primary);text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.ast-chips button:hover:not(:disabled){border-color:var(--primary);background:#F5F8FF}
+.ast-msg{display:flex;flex-direction:column;gap:6px;max-width:88%}
+.ast-msg.user{align-self:flex-end;align-items:flex-end}
+.ast-msg.assistant{align-self:flex-start}
+.ast-bubble{padding:10px 13px;border-radius:16px;font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:keep-all}
+.ast-msg.user .ast-bubble{background:var(--primary);color:#fff;border-bottom-right-radius:5px}
+.ast-msg.assistant .ast-bubble{background:#fff;border:1px solid #E6ECF6;color:var(--text);border-bottom-left-radius:5px}
+.ast-typing{display:inline-flex;gap:4px;padding:13px 14px}
+.ast-typing i{width:6px;height:6px;border-radius:50%;background:#A9BEE3;animation:ast-dot 1.1s infinite}
+.ast-typing i:nth-child(2){animation-delay:.15s}.ast-typing i:nth-child(3){animation-delay:.3s}
+@keyframes ast-dot{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-4px);opacity:1}}
+.ast-act{width:100%;padding:10px 12px;border:1px solid #D6E3F7;border-radius:14px;background:linear-gradient(180deg,#fff,#F6F9FF)}
+.ast-act.done{border-color:#CDE9D6;background:#F5FBF7}
+.ast-act.skip{opacity:.6}
+.ast-act-t{display:flex;flex-direction:column;gap:3px}
+.ast-act-k{font-size:10.5px;font-weight:800;letter-spacing:.03em;color:var(--primary)}
+.ast-act-t b{font-size:13px;color:var(--navy)}
+.ast-act-t p{margin:2px 0 0;max-height:120px;overflow:auto;font-size:12px;line-height:1.6;color:var(--sub);white-space:pre-wrap}
+.ast-act-b{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+.ast-act-done{display:inline-flex;align-items:center;gap:4px;margin-top:6px;font-size:11.5px;font-weight:700;color:var(--ok)}
+.ast-act-done svg{width:12px;height:12px}
+.ast-err{align-self:stretch;padding:9px 12px;border-radius:12px;background:#FDF0F0;color:#B42318;font-size:12px}
+.ast-input{display:flex;align-items:flex-end;gap:8px;padding:10px 10px 12px 14px;border-top:1px solid #EEF2F8;background:#fff}
+.ast-input textarea{flex:1;min-height:38px;max-height:120px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:13px;line-height:1.5;resize:none;outline:none}
+.ast-input textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(44,108,203,.12)}
+.ast-send{display:grid;place-items:center;flex:none;width:38px;height:38px;border:0;border-radius:12px;background:var(--primary);color:#fff;cursor:pointer}
+.ast-send:disabled{background:#C9D6EC;cursor:default}
+.ast-send svg{width:16px;height:16px}
+.ast-limit{flex:1;margin:4px 0;font-size:12.5px;color:var(--sub)}
+.ast-limit button{border:0;background:none;padding:0;color:var(--primary);font:inherit;font-weight:700;cursor:pointer;text-decoration:underline}
+@media (max-width:768px){
+  .ast-fab{bottom:calc(84px + env(safe-area-inset-bottom));right:14px;width:56px;height:56px}
+  .ast{right:12px;left:12px;width:auto;bottom:calc(150px + env(safe-area-inset-bottom));height:min(520px,calc(100vh - 190px))}
+  .imp-float{right:12px}
+}
+@media (prefers-reduced-motion:reduce){.ast,.ast-typing i{animation:none}}

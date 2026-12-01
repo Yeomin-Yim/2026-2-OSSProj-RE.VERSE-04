@@ -8,6 +8,7 @@ import { getDisplayName, requireUser } from "@/lib/server/auth";
 import { listProjects } from "@/lib/server/projects";
 import { activeImport } from "@/lib/server/gcam-import/import";
 import { ImportChip } from "@/components/gcam-import/ImportChip";
+import { AssistantDock } from "@/components/assistant/AssistantDock";
 
 /** 로그인 뒤 화면의 공통 틀: 왼쪽 메뉴 + 위쪽 바 (프로토타입의 .app 구조) */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -31,6 +32,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
       {/* 거캠 가져오기 진행 칩: 서버가 백그라운드로 읽는 동안 어디서나 보인다 (D038) */}
       <ImportChip initial={importing} />
+      {/* 마스코트 채팅 (베타, D113) */}
+      <AssistantDock />
     </ToastProvider>
   );
 }

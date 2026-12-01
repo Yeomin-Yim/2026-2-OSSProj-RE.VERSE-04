@@ -180,6 +180,22 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   useEffect(() => { touchRef.current = touch; }, [touch]);
   useEffect(() => { stepRef.current = step; curRef.current = cur; touch(); }, [step, cur, welcome, touch]);
 
+  // 마스코트 채팅(D113): 지금 편집 중인 프로젝트를 알려 주고, 채팅에서 [적용]한 칸 글을 받아 넣는다
+  useEffect(() => {
+    document.body.dataset.rcProject = cur !== PROFILE ? cur : "";
+    document.body.dataset.rcVariant = variant;
+    return () => { delete document.body.dataset.rcProject; delete document.body.dataset.rcVariant; };
+  }, [cur, variant]);
+  const applyRef = useRef<(pid: string, key: string, text: string) => boolean>(() => false);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ pid: string; key: string; text: string }>).detail;
+      if (applyRef.current(d.pid, d.key, d.text)) e.preventDefault();
+    };
+    window.addEventListener("rc:assistant-section", on);
+    return () => window.removeEventListener("rc:assistant-section", on);
+  }, []);
+
   /** 내용 바꾸기 + 저장 예약 */
   const putContent = (next: ContentMap, v: Variant = variant) => { setContent(next); queue({ content: pack(next, v) }); };
 
@@ -491,6 +507,18 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     putContent({ ...content, [pid]: { ...refill(simple, sources[pid], "detailed", { structured: r, prior: priorOf(c) }), _basis: basisOf(sources[pid]) } });
     toast("새 초안으로 바꿨어요 · 기록과 다른 곳이 없는지 확인해 주세요");
   }
+  applyRef.current = (pid, key, text) => {
+    if (!sources[pid] || !order.includes(pid)) return false;
+    setCur(pid);
+    if (welcome) setWelcome(false);
+    if (step !== 3) setStep(3);
+    // 지금 보이는 형식의 짝 칸으로 (간단형 화면에서 상세형 칸을 고치면 보이지 않는다)
+    const PAIR: Record<string, string> = { problem: "d_problem", role: "d_role", process: "d_process", result: "d_result", learn: "d_learning" };
+    const k = variant === "detailed" ? PAIR[key] ?? key : Object.entries(PAIR).find(([, d]) => d === key)?.[0] ?? key;
+    putContent({ ...contentRef.current, [pid]: edit(contentRef.current[pid], k as SecKey, text.slice(0, MAX)) });
+    toast("도우미가 제안한 글을 넣었어요 · 내 말로 다듬어 주세요");
+    return true;
+  };
   /** 이 칸만 AI 로 다시 쓰기 (D111): 같은 근거 검증을 거친 초안에서 이 칸만 가져온다. 직접 고친 칸은 묻는다 */
   const [secBusy, setSecBusy] = useState<string | null>(null);
   async function aiSec(pid: string, sec: SectionDef) {
