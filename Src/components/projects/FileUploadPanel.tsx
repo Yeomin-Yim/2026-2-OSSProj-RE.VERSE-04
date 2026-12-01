@@ -1,13 +1,15 @@
 "use client";
 
 // 파일 올리기 (파일 1개 = 노트 1개). 서버 순서는 lib/server/projects/README.md 그대로:
-//   ① prepareFile(파일 이름) → 업로드 주소   ② 브라우저가 Storage 에 직접 PUT   ③ addFile → 글 추출·태깅·노트 생성
+//   ① prepareFile(파일 이름) → 서명된 업로드 경로   ② 브라우저가 Storage 에 TUS로 전송   ③ addFile → 글 추출·태깅·노트 생성
 // 여러 파일을 고르면 하나씩 차례로 올린다 (동시에 보내지 않아 순서·실패 표시가 분명하다).
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { addFile, prepareFile } from "@/app/(app)/projects/actions";
 import { Icon } from "@/components/ui/Icon";
+import { MAX_UPLOAD_BYTES, prepareUpload, type PreparedUpload } from "@/lib/client/uploads/prepareUpload";
+import { uploadResumable } from "@/lib/client/uploads/resumableUpload";
 
 /**
  * 서버(lib/server/projects/files.ts 의 TYPES)가 받는 형식과 같게 맞춘 목록. 화면에서 먼저 걸러 줄 뿐,
@@ -18,8 +20,8 @@ const ACCEPT: Record<string, "document" | "photo"> = {
 };
 const ACCEPT_ATTR =
   ".pdf,.docx,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/webp";
-/** Storage 업로드 한도 (README: 파일 30MB) */
-const MAX_BYTES = 30 * 1024 * 1024;
+/** Storage 업로드 한도 (README: 파일 200MiB) */
+const MAX_BYTES = MAX_UPLOAD_BYTES;
 
 type Status = "ready" | "uploading" | "saving" | "done" | "error";
 interface Item {
@@ -29,6 +31,7 @@ interface Item {
   kind: "document" | "photo";
   status: Status;
   message?: string;
+  progress?: number;
 }
 
 const extOf = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
@@ -51,6 +54,7 @@ export function FileUploadPanel({ projectId, onClose, onBusyChange }: { projectI
   const [dragOver, setDragOver] = useState(false);
   const [ran, setRan] = useState(false);
   const running = useRef(false); // 연속 클릭으로 두 번 시작하지 않도록 (state 보다 먼저 막는다)
+  const staged = useRef(new Map<string, { prepared: PreparedUpload; target: Awaited<ReturnType<typeof prepareFile>>; uploaded: boolean }>());
 
   const setBusy = (b: boolean) => { setBusyState(b); onBusyChange(b); };
   const patch = (key: string, change: Partial<Item>) =>
@@ -62,7 +66,7 @@ export function FileUploadPanel({ projectId, onClose, onBusyChange }: { projectI
     for (const file of Array.from(files)) {
       const kind = ACCEPT[extOf(file.name)];
       if (!kind) { bad.push(`${file.name} — PDF, DOCX, JPG, PNG, WEBP만 올릴 수 있어요`); continue; }
-      if (file.size > MAX_BYTES) { bad.push(`${file.name} — 30MB보다 커요 (${sizeText(file.size)})`); continue; }
+      if (file.size > MAX_BYTES) { bad.push(`${file.name} — 50MB보다 커요 — 파일 하나당 50MB까지예요 (${sizeText(file.size)})`); continue; }
       // 100바이트도 안 되면 내용이 없는 파일(빈 PDF 등) — 올리기 전에 빼 둔다 (D054)
       if (file.size < 100) { bad.push(`${file.name} — 내용이 없는 빈 파일이에요`); continue; }
       next.push({
@@ -78,16 +82,25 @@ export function FileUploadPanel({ projectId, onClose, onBusyChange }: { projectI
   }
 
   async function uploadOne(it: Item) {
-    patch(it.key, { status: "uploading", message: undefined });
+    patch(it.key, { status: "uploading", message: "파일을 준비하고 있어요", progress: 0 });
     try {
-      const p = await prepareFile(it.file.name);
-      if (!p.ok) return patch(it.key, { status: "error", message: p.message });
+      let entry = staged.current.get(it.key);
+      if (!entry) {
+        const prepared = await prepareUpload(it.file);
+        const target = await prepareFile(it.file.name);
+        if (!target.ok) return patch(it.key, { status: "error", message: target.message });
+        entry = { prepared, target, uploaded: false };
+        staged.current.set(it.key, entry);
+      }
+      if (!entry.target.ok) return patch(it.key, { status: "error", message: entry.target.message });
+      if (!entry.uploaded) {
+        patch(it.key, { message: `${entry.prepared.note} (${sizeText(entry.prepared.file.size)})` });
+        await uploadResumable(entry.prepared.file, entry.target, (progress) => patch(it.key, { progress }));
+        entry.uploaded = true;
+      }
 
-      const put = await fetch(p.uploadUrl, { method: "PUT", body: it.file, headers: { "content-type": p.mime } });
-      if (!put.ok) return patch(it.key, { status: "error", message: `파일을 올리지 못했어요 (${put.status}). 잠시 후 다시 시도해 주세요.` });
-
-      patch(it.key, { status: "saving" });
-      const r = await addFile({ recordId: p.recordId, project_id: projectId, title: it.title.trim() || it.file.name, fileName: it.file.name });
+      patch(it.key, { status: "saving", message: "파일에서 글자를 읽고 있어요", progress: 100 });
+      const r = await addFile({ recordId: entry.target.recordId, project_id: projectId, title: it.title.trim() || it.file.name, fileName: it.file.name });
       patch(it.key, r.ok ? { status: "done", message: r.message } : { status: "error", message: r.message });
     } catch {
       patch(it.key, { status: "error", message: "연결이 끊겼어요. 다시 시도해 주세요." });
@@ -126,7 +139,7 @@ export function FileUploadPanel({ projectId, onClose, onBusyChange }: { projectI
           <b>파일을 끌어다 놓거나</b>
           <button type="button" className="btn sm" disabled={busy} onClick={() => input.current?.click()}>파일 고르기</button>
         </div>
-        <small>PDF · DOCX · JPG · PNG · WEBP · 파일당 30MB, PDF는 50쪽까지</small>
+        <small>PDF · DOCX · JPG · PNG · WEBP · 파일 하나당 50MB, PDF는 50쪽까지</small>
         <input
           ref={input}
           type="file"
@@ -162,11 +175,12 @@ export function FileUploadPanel({ projectId, onClose, onBusyChange }: { projectI
                 )}
                 {/* 제목과 상태만. 알아야 할 일이 있을 때만 한 줄 (D054) */}
                 {it.message && <small className="msg">{it.message}</small>}
+                {it.status === "uploading" && it.progress !== undefined && <progress value={it.progress} max={100} aria-label={`${it.file.name} 전송률`} />}
               </div>
               <span className="st">
                 {(it.status === "uploading" || it.status === "saving") && <span className="spinner" aria-hidden="true" />}
                 {it.status === "done" && <Icon name="check" />}
-                {STATUS_TEXT[it.status]}
+                {STATUS_TEXT[it.status]}{it.status === "uploading" && it.progress !== undefined ? ` ${it.progress}%` : ""}
               </span>
               {(it.status === "ready" || it.status === "error") && !busy && (
                 <button type="button" className="icon-btn" aria-label={`${it.file.name} 빼기`} onClick={() => setItems((l) => l.filter((x) => x.key !== it.key))}>

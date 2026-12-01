@@ -75,6 +75,26 @@ export async function updateProject(db: Db, id: string, input: ProjectInput) {
 }
 
 /** 하위 기록·버전·태그도 함께 지워진다 (DB의 on delete cascade). */
+/**
+ * 테스트용 전체 비우기 (D136, 임시): 내 프로젝트(→ 기록·버전·태그·연결 cascade)와 회고록 가져오기, 올린 파일을 지운다.
+ * 계정·포트폴리오·스크랩은 남긴다. owner_id 로 내 것만 (RLS 도 막는다).
+ */
+export async function clearAllProjects(db: Db, userId: string) {
+  const { data: versions, error: vError } = await db.from("record_versions").select("file_path").eq("owner_id", userId).not("file_path", "is", null);
+  if (vError) throw new Error(vError.message);
+  const { data: imports, error: iError } = await db.from("imports").select("file_path").eq("owner_id", userId);
+  if (iError) throw new Error(iError.message);
+  const { error: e1 } = await db.from("imports").delete().eq("owner_id", userId);
+  if (e1) throw new Error(e1.message);
+  const { data: gone, error: e2 } = await db.from("projects").delete().eq("owner_id", userId).select("id");
+  if (e2) throw new Error(e2.message);
+  const paths = [...new Set([...(versions ?? []), ...(imports ?? [])].map((v) => v.file_path as string | null).filter((p): p is string => !!p))];
+  for (let i = 0; i < paths.length; i += 100) {
+    await db.storage.from("records").remove(paths.slice(i, i + 100)).catch((e) => console.error("파일 삭제 실패:", e));
+  }
+  return { projects: gone?.length ?? 0, files: paths.length };
+}
+
 export async function deleteProject(db: Db, id: string) {
   const { error } = await db.from("projects").delete().eq("id", id);
   if (error) throw new Error(error.message);

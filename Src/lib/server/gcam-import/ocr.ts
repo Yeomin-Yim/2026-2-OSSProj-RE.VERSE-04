@@ -48,8 +48,8 @@ type Effort = Parameters<typeof callJson>[3];
 const OCR_EFFORT = (process.env.OPENAI_OCR_EFFORT as Effort) || "none";
 
 /** [from, to] 쪽(1부터, 양끝 포함)을 OCR 한다. */
-export async function ocrPages(pdf: Uint8Array, from: number, to: number, effort: Effort = OCR_EFFORT) {
-  const doc = await PDFDocument.load(pdf);
+export async function ocrPages(pdf: Uint8Array, from: number, to: number, effort: Effort = OCR_EFFORT, parsed?: PDFDocument) {
+  const doc = parsed ?? await PDFDocument.load(pdf);
   const images = range(from, to).flatMap((page) => [
     { type: "input_text", text: `page ${page}` },
     { type: "input_image", image_url: `data:image/jpeg;base64,${pageJpeg(doc, page)}`, detail: "high" },
@@ -57,7 +57,7 @@ export async function ocrPages(pdf: Uint8Array, from: number, to: number, effort
   const { json, usage } = await callJson<{ units: OcrUnit[] }>("ocr", OCR_SCHEMA, [
     { type: "input_text", text: OCR_PROMPT },
     ...images,
-  ], effort);
+  ], effort, AbortSignal.timeout(90_000)); // 한 쪽에 보통 4초. 응답이 안 오면 끊고 다시 (D133)
   return { units: json.units, usage: { ...usage, pages: [from, to] as [number, number] } };
 }
 

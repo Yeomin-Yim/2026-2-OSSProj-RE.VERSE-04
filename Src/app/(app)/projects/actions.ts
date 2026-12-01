@@ -249,3 +249,16 @@ export async function openFile(recordId: string) {
     return { ok: false as const, message: e instanceof Error ? e.message : "파일을 열지 못했어요." };
   }
 }
+
+/** 테스트용 전체 비우기 (D136, 임시): 내 프로젝트·기록·회고록 가져오기·올린 파일을 지운다 */
+export async function clearMyProjects(): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+  const { supabase, userId } = await requireUser();
+  try {
+    const r = await projects.clearAllProjects(supabase, userId);
+    revalidatePath("/", "layout");
+    after(() => afterRecordsChanged(supabase, userId));
+    return { ok: true, message: `프로젝트 ${r.projects}개를 비웠어요` };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "비우지 못했어요." };
+  }
+}

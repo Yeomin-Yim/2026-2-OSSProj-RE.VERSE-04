@@ -44,7 +44,7 @@ export async function prepareFile(db: Db, userId: string, fileName: string) {
   const path = `${userId}/${recordId}/1/file.${ext}`;
   const { data, error } = await db.storage.from(BUCKET).createSignedUploadUrl(path);
   if (error) throw new Error(error.message);
-  return { recordId, mime, uploadUrl: data.signedUrl };
+  return { recordId, mime, path, token: data.token, uploadUrl: data.signedUrl };
 }
 
 /**

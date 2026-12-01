@@ -54,13 +54,25 @@ export async function signup(formData: FormData) {
     password,
     options: { data: { name }, emailRedirectTo: `${origin}/auth/confirm` },
   });
-  if (error) {
+  const already = error ? /registered|exists/i.test(error.message) : !data.session && !data.user?.identities?.length;
+  if (error && !already) {
     console.error("회원가입 실패:", error.message);
-    back(/registered|exists/i.test(error.message) ? "이미 가입한 이메일이에요." : "가입하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    back("가입하지 못했어요. 잠시 후 다시 시도해 주세요.");
   }
-  // 이메일 확인을 켜 둔 경우: 세션 없이 확인 메일만 간다. 이미 가입한 메일이면 identities 가 비어 온다
+  // '이미 가입'이어도 메일 확인을 안 한 가입일 수 있다 (D123): 확인 메일을 다시 보내 보고, 보내지면 메일 확인 화면으로.
+  //   확인까지 끝난 계정이면 보내기가 거절되므로 그때만 '이미 가입' 안내
+  if (already) {
+    const { error: resendError } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: `${origin}/auth/confirm` } });
+    if (!resendError) {
+      await rememberSignupEmail(email);
+      redirect("/signup?sent=3");
+    }
+    console.info("가입: 이미 있는 이메일 · 다시 보내기 결과:", resendError.message);
+    if (/rate|seconds/i.test(resendError.message)) back("조금 전에 확인 메일을 보냈어요. 메일함(스팸함 포함)을 확인하고, 1분쯤 뒤에 다시 시도해 주세요.");
+    back("이미 가입을 마친 이메일이에요. 로그인하거나, 비밀번호가 기억나지 않으면 비밀번호 찾기를 해 주세요.");
+  }
+  // 이메일 확인을 켜 둔 경우: 세션 없이 확인 메일만 간다
   if (!data.session) {
-    if (!data.user?.identities?.length) back("이미 가입한 이메일이에요.");
     await rememberSignupEmail(email);
     redirect("/signup?sent=1");
   }
@@ -76,6 +88,23 @@ export async function signupEmailSent(): Promise<string | null> {
   return (await cookies()).get(SIGNUP_EMAIL_COOKIE)?.value ?? null;
 }
 
+/** 로그인 화면에서 적은 이메일로 가입 확인 메일 다시 보내기 (확인 링크가 만료됐을 때, D124) */
+export async function resendSignupMailTo(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const back = (m: string) => redirect("/login?linkerr=otp_expired&error=" + encodeURIComponent(m));
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) back("위 이메일 칸에 가입한 이메일을 적고 다시 눌러 주세요.");
+  const supabase = await createClient();
+  const origin = await siteUrl();
+  const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: `${origin}/auth/confirm` } });
+  if (error) {
+    console.info("로그인 화면 다시 보내기:", error.message);
+    if (/rate|seconds/i.test(error.message)) back("조금 전에 보냈어요. 메일함(스팸함 포함)을 보고, 1분쯤 뒤에 다시 눌러 주세요.");
+    back("보내지 못했어요. 이미 확인을 마친 계정이면 그냥 로그인하면 돼요.");
+  }
+  await rememberSignupEmail(email);
+  redirect("/signup?sent=2");
+}
+
 /** 가입 확인 메일 다시 보내기 */
 export async function resendSignupMail() {
   const email = await signupEmailSent();
@@ -88,6 +117,26 @@ export async function resendSignupMail() {
     redirect("/signup?sent=1&error=" + encodeURIComponent(/rate|seconds/i.test(error.message) ? "조금 전에 보냈어요. 1분쯤 뒤에 다시 눌러 주세요." : "보내지 못했어요. 잠시 후 다시 시도해 주세요."));
   }
   redirect("/signup?sent=2");
+}
+
+/** 회원 탈퇴 (D125, 임시). DB 함수 delete_my_account (supabase/migrations/0016) 가 본인 계정과 모든 데이터를 지운다 */
+export async function deleteAccount(_prev?: string | null): Promise<string | null> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return "로그인 정보가 없어요. 새로고침한 뒤 다시 눌러 주세요.";
+  const { error } = await supabase.rpc("delete_my_account");
+  if (error) {
+    // 실패 이유를 화면에 그대로 보여 준다 (임시 기능이라 원인 확인이 먼저)
+    console.error("회원 탈퇴 실패:", error.code, error.message);
+    if (/schema cache|does not exist|PGRST202/i.test(`${error.code} ${error.message}`)) return "DB에 탈퇴 함수가 아직 없어요. SQL Editor 에서 0016_delete_account.sql 을 실행해 주세요.";
+    return `탈퇴하지 못했어요: ${error.message}`;
+  }
+  // 정말 지워졌는지 한 번 더 확인
+  const { data: still } = await supabase.from("profiles").select("id").eq("id", user.id).maybeSingle();
+  if (still) return "계정이 아직 남아 있어요. 0016_delete_account.sql 을 다시 실행해 주세요.";
+  await supabase.auth.signOut().catch(() => undefined);
+  (await cookies()).delete(REMEMBER_COOKIE);
+  redirect("/login?notice=" + encodeURIComponent("탈퇴했어요. 같은 이메일로 다시 가입할 수 있어요."));
 }
 
 export async function logout() {

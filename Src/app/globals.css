@@ -1024,6 +1024,10 @@ h2,h3,.edit-title,.right-title{font-weight:700}
 .imp-ask b{font-size:13px}
 .imp-ask p{margin:2px 0 8px;font-size:12px;color:var(--sub);line-height:1.55}
 .imp-ask-opts{display:flex;flex-wrap:wrap;gap:6px}
+/* AI 후보에 없는 내 프로젝트로 두기 (D134) */
+.imp-ask-more{margin-top:8px;border:1px dashed var(--lav-line);border-radius:99px;padding:6px 10px;font-size:12px;background:#fff;color:var(--primary-dark);max-width:100%}
+/* 여러 회고록 목록의 읽기 진행 막대 (D134) */
+.upl-item .body progress{width:100%;height:5px;margin-top:3px;accent-color:var(--primary)}
 .imp-sub-h{margin:18px 0 8px;font-size:12px;color:var(--sub);font-weight:700}
 .imp-proj-list{display:grid;gap:6px}
 .imp-proj-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:13px;color:var(--text)}
@@ -1903,3 +1907,24 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
   .ast-fab .mascot{transform:scale(.82)}
   .ast-fab-tag{font-size:8.5px;padding:1px 5px;top:-5px;right:-4px}
 }
+
+/* D124 확인 링크 만료 안내 + 다시 받기 */
+.lg-linkerr p{margin:0 0 10px;line-height:1.55}
+.lg-linkerr-btn{width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(254,212,82,.45);background:transparent;color:#FFE7A0;font:inherit;font-weight:700;cursor:pointer}
+.lg-linkerr-btn:hover{background:rgba(254,212,82,.12)}
+
+/* D125 회원 탈퇴(임시): 사이드바 맨 아래, 잘 안 보이게. 휴대폰(아래 탭 바)에서는 숨김 */
+.leave-link{margin-top:auto;align-self:flex-end;padding:2px 8px;border:0;background:none;font:inherit;font-size:10px;color:var(--hint);opacity:.45;cursor:pointer}
+.leave-link:hover{opacity:.9;text-decoration:underline}
+.leave-ask{margin-top:auto;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:11px;color:var(--sub);background:#fff}
+.leave-ask p{margin:0 0 8px;line-height:1.5}
+.leave-ask div{display:flex;gap:6px;justify-content:flex-end}
+.leave-ask button{padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:#fff;font:inherit;font-size:11px;cursor:pointer;color:var(--sub)}
+.leave-ask button.danger{border-color:#E5484D;background:#E5484D;color:#fff}
+.leave-ask button:disabled{opacity:.6;cursor:default}
+/* 테스트용 전체 비우기 (D136, 임시): 거의 안 보이게 */
+.clear-link{margin-top:auto;align-self:flex-start;padding:2px 6px;border:0;background:none;font:inherit;font-size:9px;color:var(--hint);opacity:.2;cursor:pointer}
+.clear-link:hover{opacity:.7}
+@media (max-width:768px){.leave-link,.leave-ask,.clear-link{display:none}}
+
+.leave-err{color:#C62828;font-weight:600}
