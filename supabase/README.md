@@ -15,6 +15,7 @@ Supabase 대시보드 → **SQL Editor**에서 `migrations/` 파일을 **번호 
 | `0005_drop_project_short_title.sql` | 프로젝트 목록 표시용 `short_title` 컬럼 제거 |
 | `0006_imports.sql` | 거캠 회고록 가져오기: `imports` 표, `records.source_key`·`source_hash`, 버킷 한도 30MB |
 | `0007_page_limit_50.sql` | 파일 업로드 쪽수 제한 20 → 50 |
+| `0016_delete_account.sql` | 회원 탈퇴 함수 `delete_my_account()` (본인 계정·데이터 삭제, 임시) |
 
 프로젝트를 만들 때 Security 설정은 *Enable Data API* 켜기, *Automatically expose new tables* 끄기, *Enable automatic RLS* 켜기.
 

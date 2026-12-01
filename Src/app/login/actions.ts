@@ -119,6 +119,19 @@ export async function resendSignupMail() {
   redirect("/signup?sent=2");
 }
 
+/** 회원 탈퇴 (D125, 임시). DB 함수 delete_my_account (supabase/migrations/0016) 가 본인 계정과 모든 데이터를 지운다 */
+export async function deleteAccount() {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("delete_my_account");
+  if (error) {
+    console.error("회원 탈퇴 실패:", error.message);
+    redirect("/projects?error=" + encodeURIComponent("탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요."));
+  }
+  await supabase.auth.signOut().catch(() => undefined);
+  (await cookies()).delete(REMEMBER_COOKIE);
+  redirect("/login?notice=" + encodeURIComponent("탈퇴했어요. 같은 이메일로 다시 가입할 수 있어요."));
+}
+
 export async function logout() {
   const supabase = await createClient();
   await supabase.auth.signOut();

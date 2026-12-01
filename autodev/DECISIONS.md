@@ -1329,3 +1329,8 @@
 - 제보 화면: /login?error=…#error=access_denied&error_code=otp_expired. Supabase 는 거절 이유를 주소 # 뒤에 붙여 서버가 못 읽었다 → /auth/confirm 은 linkerr 만 넘기고, 로그인 화면의 LinkError 가 # 을 읽어 안내
 - 흔한 원인: 확인 메일을 여러 번 받으면(재가입·다시 보내기) 앞선 메일 링크는 무효. 안내 문구에 '가장 마지막 메일' 명시
 - 로그인 폼의 이메일 칸 그대로 '확인 메일 다시 받기'(formAction, formNoValidate). 엔터는 로그인 버튼이 먼저 받도록 뒤에 배치
+
+## D125. 회원 탈퇴(임시, 테스트 계정 정리용) (2026-12-01 · 사람 요청)
+- 사이드바 맨 아래 아주 작은 '회원 탈퇴' → 한 번 더 확인 → 탈퇴. 휴대폰에서는 숨김
+- 관리자 키를 쓰지 않으려고 DB 함수 delete_my_account()(security definer, authenticated 만 실행, 본인 auth.uid() 만 삭제). 모든 표가 owner_id on delete cascade 라 데이터도 함께 지워짐. 업로드 파일(Storage)은 남을 수 있음
+- 사람 작업: Supabase SQL Editor 에서 supabase/migrations/0016_delete_account.sql 실행
