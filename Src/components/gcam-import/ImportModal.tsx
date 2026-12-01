@@ -1,7 +1,7 @@
 "use client";
 
-// 거캠 회고록 가져오기 (D038·D039). 학생이 하는 일은 PDF 넣기 하나.
-//   ① startImport → PDF 를 Storage 에 직접 PUT
+// 거캠 회고록 가져오기 (D038·D039·D103). 학생이 하는 일은 PDF 고르기.
+//   ① startImport → PDF 를 Storage 에 TUS로 직접 전송
 //   ② runImportInBackground: 읽기 → 묶기 → 자동 저장까지 서버가 응답 뒤에 한다. 창을 닫아도 된다.
 //      열어 두면 pollImport 로 진행률만 본다. 진행 칩(ImportChip)도 같은 방식으로 앱 어디서나.
 //   ③ 결과 한 장: 프로젝트별 노트 수 · 애매한 노트만 2개씩 "어디 거예요?" · 되돌리기
@@ -21,9 +21,12 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { announceImport } from "./ImportChip";
+import { MAX_UPLOAD_BYTES, prepareUpload } from "@/lib/client/uploads/prepareUpload";
+import { uploadResumable } from "@/lib/client/uploads/resumableUpload";
 
-const MAX_BYTES = 30 * 1024 * 1024; // README: 30MB까지
+const MAX_BYTES = MAX_UPLOAD_BYTES;
 const MAX_PAGES = 120; // import.ts MAX_PAGES
+const BATCH_KEY = "reverse.gcam-import-batch-v1";
 const POLL_MS = 3000;
 /** 확인할 노트는 한 번에 2개까지 (설계 원칙) */
 const ASK_AT_ONCE = 2;
@@ -31,12 +34,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Phase =
   | { k: "pick" }
+  | { k: "batch" }
   | { k: "uploading"; fileName: string }
   | { k: "reading" }
   | { k: "legacy"; brief: ImportBrief }
   | { k: "result"; brief: ImportBrief; result: ImportResult }
   | { k: "undone" }
   | { k: "error"; message: string; canRetry: boolean };
+
+type BatchItem = { key: string; name: string; id?: string; status: "ready" | "uploading" | "reading" | "saved" | "error"; progress: number; seen?: boolean; message?: string };
 
 interface Props {
   myProjects: { id: string; title: string }[];
@@ -51,9 +57,27 @@ export function ImportModal({ onClose }: Props) {
   const [brief, setBrief] = useState<ImportBrief | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadNote, setUploadNote] = useState("");
+  const [batch, setBatch] = useState<BatchItem[]>([]);
+  const batchRef = useRef<BatchItem[]>([]);
+  const batchWatching = useRef(false);
+  const initialized = useRef(false);
+  const [batchUploading, setBatchUploading] = useState(false);
   const alive = useRef(true);
   const watching = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  const changeBatch = useCallback((update: (list: BatchItem[]) => BatchItem[]) => {
+    const next = update(batchRef.current);
+    batchRef.current = next;
+    setBatch(next);
+    // Store only ids for finished uploads. Filenames come back from the authenticated server response.
+    try { sessionStorage.setItem(BATCH_KEY, JSON.stringify(next.filter((x) => x.id && (x.status === "reading" || x.status === "saved")).map(({ id, key }) => ({ id, key })))); } catch { /* best effort */ }
+  }, []);
+  const patchBatch = useCallback((key: string, change: Partial<BatchItem>) => {
+    changeBatch((list) => list.map((item) => item.key === key ? { ...item, ...change } : item));
+  }, [changeBatch]);
 
   useEffect(() => {
     alive.current = true;
@@ -94,8 +118,38 @@ export function ImportModal({ onClose }: Props) {
     }
   }, [show]);
 
+  const watchBatch = useCallback(async () => {
+    if (batchWatching.current) return;
+    batchWatching.current = true;
+    try {
+      while (alive.current) {
+        const pending = batchRef.current.filter((x) => x.id && x.status === "reading");
+        if (!pending.length) return;
+        for (const item of pending) {
+          const r = await pollImport(item.id!);
+          if (!alive.current) return;
+          if (!r.ok) { patchBatch(item.key, { status: "error", message: "이 파일의 진행 상태를 불러올 수 없어요" }); continue; }
+          patchBatch(item.key, { name: r.import.file_name, status: r.import.status === "saved" ? "saved" : "reading", seen: !!r.import.result?.seen, message: r.import.status === "saved" ? "프로젝트로 정리했어요" : r.import.page_count ? `${r.import.pages_done}/${r.import.page_count}쪽 읽는 중` : "읽는 중" });
+          if (r.import.status === "saved") router.refresh();
+        }
+        await sleep(POLL_MS);
+      }
+    } finally { batchWatching.current = false; }
+  }, [patchBatch, router]);
+
   // 아직 끝나지 않았거나 결과를 안 본 가져오기가 있으면 바로 그 화면으로
   useEffect(() => {
+    if (initialized.current) return;
+    initialized.current = true;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(BATCH_KEY) || "[]") as { id: string; key: string }[];
+      if (stored.length) {
+        changeBatch(() => stored.map((x) => ({ ...x, name: "파일 상태 확인 중", status: "reading", progress: 100 })));
+        setPhase({ k: "batch" });
+        void watchBatch();
+        return;
+      }
+    } catch { /* old/corrupt session entry */ }
     getActiveImport()
       .then((r) => {
         if (!alive.current || !r.ok || !r.import) return;
@@ -104,23 +158,65 @@ export function ImportModal({ onClose }: Props) {
         if (r.import.status === "reading" || r.import.status === "saving" || (r.import.status === "ready" && r.import.auto)) void watch(r.import.id);
       })
       .catch(() => { /* 못 불러와도 새로 올리면 된다 */ });
-  }, [show, watch]);
+  }, [show, watch, watchBatch, changeBatch]);
+
+  async function beginMany(files: File[]) {
+    const list = files.map((file, index) => ({ key: `${Date.now()}-${index}`, name: file.name, status: "ready" as const, progress: 0 }));
+    changeBatch(() => list);
+    setPhase({ k: "batch" });
+    setBatchUploading(true);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const key = list[i].key;
+        if (!/\.pdf$/i.test(file.name) || file.size === 0 || file.size > MAX_BYTES) {
+          patchBatch(key, { status: "error", message: file.size > MAX_BYTES ? "200MB보다 큰 파일이에요" : "PDF 파일만 올릴 수 있어요" });
+          continue;
+        }
+        patchBatch(key, { status: "uploading", message: "파일을 준비하고 있어요" });
+        try {
+          const prepared = await prepareUpload(file);
+          const started = await startImport(file.name);
+          if (!started.ok) throw new Error(started.message);
+          patchBatch(key, { id: started.id, message: prepared.note });
+          await uploadResumable(prepared.file, { ...started, mime: "application/pdf" }, (progress) => patchBatch(key, { progress }));
+          const run = await runImportInBackground(started.id);
+          if (!run.ok) throw new Error(run.message);
+          patchBatch(key, { status: "reading", progress: 100, message: "업로드 완료 · 읽는 중" });
+          announceImport(run.import);
+        } catch (error) {
+          patchBatch(key, { status: "error", message: error instanceof Error ? error.message : "업로드에 실패했어요" });
+        }
+      }
+    } finally {
+      setBatchUploading(false);
+      void watchBatch();
+    }
+  }
+
+  function pickFiles(files: File[]) {
+    if (files.length === 1) void begin(files[0]);
+    else if (files.length > 1) void beginMany(files);
+  }
 
   // ① 파일 고르기 → 올리기 → 서버에 맡기기
   async function begin(file: File) {
     setFileError(null);
     if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return setFileError("PDF 파일만 가져올 수 있어요.");
     if (file.size === 0) return setFileError("빈 파일이에요.");
-    if (file.size > MAX_BYTES) return setFileError(`30MB까지 올릴 수 있어요. (이 파일은 ${(file.size / 1024 / 1024).toFixed(1)}MB)`);
+    if (file.size > MAX_BYTES) return setFileError(`200MB까지 올릴 수 있어요. (이 파일은 ${(file.size / 1024 / 1024).toFixed(1)}MB)`);
 
     setPhase({ k: "uploading", fileName: file.name });
     try {
+      setUploadProgress(0);
+      setUploadNote("파일을 준비하고 있어요");
+      const prepared = await prepareUpload(file);
+      setUploadNote(prepared.note);
       const s = await startImport(file.name);
       if (!alive.current) return;
       if (!s.ok) return setPhase({ k: "error", message: s.message, canRetry: false });
-      const put = await fetch(s.uploadUrl, { method: "PUT", body: file, headers: { "content-type": "application/pdf" } });
+      await uploadResumable(prepared.file, { ...s, mime: "application/pdf" }, setUploadProgress);
       if (!alive.current) return;
-      if (!put.ok) return setPhase({ k: "error", message: `PDF를 올리지 못했어요 (${put.status}). 다시 시도해 주세요.`, canRetry: false });
       setId(s.id);
       // 바로 알 수 있는 실패(쪽 수 한도 등)만 기다리고, 읽기·묶기·저장은 서버가 알아서 한다
       const run = await runImportInBackground(s.id);
@@ -156,9 +252,14 @@ export function ImportModal({ onClose }: Props) {
   /** 결과를 봤다: 칩을 내리고 닫는다 */
   async function finish() {
     if (phase.k === "result" && id) {
-      announceImport(null);
-      void markImportSeen(id);
+      const marked = await markImportSeen(id);
+      if (!marked.ok) { toast(marked.message); return; }
+      if (batchRef.current.length) {
+        const item = batchRef.current.find((x) => x.id === id);
+        if (item) patchBatch(item.key, { seen: true });
+      } else announceImport(null);
     }
+    if (batchRef.current.length) { setPhase({ k: "batch" }); return; }
     onClose();
   }
 
@@ -178,14 +279,15 @@ export function ImportModal({ onClose }: Props) {
   }
 
   const close = () => {
+    if (batchUploading) return toast("선택한 PDF를 올리는 중이에요. 잠시만 기다려 주세요");
     if (phase.k === "uploading") return toast("PDF를 올리는 중이에요. 잠시만 기다려 주세요");
-    if (phase.k === "reading") toast("다 정리하면 화면 오른쪽 아래에서 알려 드릴게요");
+    if (phase.k === "reading" || phase.k === "batch") toast("다 정리하면 프로젝트 목록에서 확인할 수 있어요");
     if (phase.k === "result") return void finish();
     onClose();
   };
 
   return (
-    <Modal title="거캠 회고록 가져오기" onClose={close} dismissible={phase.k !== "result" && phase.k !== "reading" && phase.k !== "uploading"}>
+    <Modal title="거캠 회고록 가져오기" onClose={close} dismissible={!batchUploading && phase.k !== "result" && phase.k !== "reading" && phase.k !== "uploading"}>
       {(phase.k === "uploading" || phase.k === "reading" || phase.k === "error") && <Steps phase={phase} view={brief} uploaded={!!id} />}
 
       {/* ───── 파일 고르기 */}
@@ -194,24 +296,44 @@ export function ImportModal({ onClose }: Props) {
           <p className="imp-lead">거꾸로캠퍼스 <b>&apos;거캐머의 하루&apos;</b>에서 내려받은 <b>PDF</b>를 넣어 주세요. 나머지는 RE:Cord가 알아서 정리해요.</p>
           <button type="button" className="imp-drop" onClick={() => fileInput.current?.click()}>
             <Icon name="upload" />
-            <b>PDF 파일 고르기</b>
-            <small>또는 여기로 끌어다 놓기 · {MAX_PAGES}쪽 · 30MB까지</small>
+            <b>PDF 파일 고르기 · 여러 개 가능</b>
+            <small>또는 여기로 끌어다 놓기 · {MAX_PAGES}쪽 · 파일당 200MB까지</small>
           </button>
           <input
             ref={fileInput}
             type="file"
+            multiple
             accept=".pdf,application/pdf"
             hidden
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void begin(f); }}
+            onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; pickFiles(files); }}
           />
-          <DropCatcher onFile={(f) => void begin(f)} />
+          <DropCatcher onFiles={pickFiles} />
           {fileError && <p className="imp-error" role="alert">{fileError}</p>}
           <p className="imp-fine">올리고 나면 창을 닫아도 돼요. 이미 있는 기록은 지우지 않고, 같은 회고록을 다시 넣어도 노트가 두 번 생기지 않아요.</p>
         </div>
       )}
 
+      {phase.k === "batch" && (
+        <div className="imp-pick" role="status">
+          <p className="imp-lead">선택한 PDF {batch.length}개를 파일별로 올리고 정리해요. 전송이 끝난 파일은 서버에서 계속 처리해요.</p>
+          <ul className="upl-list">
+            {batch.map((item) => <li key={item.key} className="upl-item">
+              <div className="body"><b>{item.name}</b><small className="msg">{item.message || (item.status === "saved" ? "정리 완료" : item.status === "ready" ? "대기 중" : item.status === "uploading" ? "올리는 중" : item.status === "error" ? "실패" : "읽는 중")}</small>
+                {item.status === "uploading" && <progress value={item.progress} max={100} aria-label={`${item.name} 전송률`} />}
+              </div>
+              {item.status === "uploading" && <span>{item.progress}%</span>}
+              {item.status === "saved" && item.id && <button className="btn sm" onClick={() => { setId(item.id!); void pollImport(item.id!).then((r) => { if (r.ok) show(r.import); }); }}>결과 보기</button>}
+            </li>)}
+          </ul>
+          <div className="modal-actions">
+            {!batchUploading && batch.every((item) => item.status === "error" || (item.status === "saved" && item.seen)) && <button className="btn" onClick={() => { try { sessionStorage.removeItem(BATCH_KEY); } catch { /* no-op */ } changeBatch(() => []); setPhase({ k: "pick" }); }}>다른 파일 고르기</button>}
+            <button className="btn primary" disabled={batchUploading} onClick={onClose}>{batchUploading ? "올리는 중…" : "닫기"}</button>
+          </div>
+        </div>
+      )}
+
       {/* ───── 서버가 읽는 중 */}
-      {phase.k === "uploading" && <p className="imp-wait" role="status">PDF를 올리고 있어요…</p>}
+      {phase.k === "uploading" && <div className="imp-wait" role="status"><p>{uploadNote} · {uploadProgress}% 전송</p><progress value={uploadProgress} max={100} aria-label="PDF 전송률" /></div>}
       {phase.k === "reading" && (
         <>
           {id && <HintBox importId={id} />}
@@ -596,15 +718,15 @@ function Steps({ phase, view, uploaded }: { phase: Phase; view: { page_count: nu
 }
 
 /** 모달 위 아무 곳에나 PDF 를 끌어다 놓을 수 있게 한다 */
-function DropCatcher({ onFile }: { onFile: (f: File) => void }) {
-  const cb = useRef(onFile);
-  useEffect(() => { cb.current = onFile; }, [onFile]);
+function DropCatcher({ onFiles }: { onFiles: (files: File[]) => void }) {
+  const cb = useRef(onFiles);
+  useEffect(() => { cb.current = onFiles; }, [onFiles]);
   useEffect(() => {
     const over = (e: DragEvent) => e.preventDefault();
     const drop = (e: DragEvent) => {
       e.preventDefault();
-      const f = e.dataTransfer?.files?.[0];
-      if (f) cb.current(f);
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (files.length) cb.current(files);
     };
     document.addEventListener("dragover", over);
     document.addEventListener("drop", drop);

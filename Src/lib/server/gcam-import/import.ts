@@ -8,6 +8,7 @@ import { createRecord, deleteRecord, moveRecord, updateRecordText } from "../pro
 import { deleteProject } from "../projects/projects";
 import { GENERAL_PROJECT, buildDraft, type Draft, type ImportResult } from "./draft";
 import { ocrPages, pageCount, type OcrUnit } from "./ocr";
+import { PDFDocument } from "pdf-lib";
 
 const BUCKET = "records";
 /** OCR 한 번에 보내는 쪽 수 (10쪽 ≈ 20초) */
@@ -63,7 +64,7 @@ export async function startImport(db: Db, userId: string, fileName: string) {
   if (error) throw new Error(error.message);
   const { data, error: urlError } = await db.storage.from(BUCKET).createSignedUploadUrl(path);
   if (urlError) throw new Error(urlError.message);
-  return { id, uploadUrl: data.signedUrl };
+  return { id, path, token: data.token, uploadUrl: data.signedUrl };
 }
 
 /** 내 가져오기 중 아직 저장하지 않은 가장 최근 한 건 (진행 칩 · 이어서 열기). 7일이 지난 것은 잊는다 */
@@ -109,8 +110,11 @@ export async function checkImportFile(db: Db, id: string) {
 export async function runImport(db: Db, id: string, budgetMs = RUN_BUDGET_MS) {
   const until = Date.now() + budgetMs;
   try {
+    const { data: source, error: sourceError } = await db.from("imports").select("file_path").eq("id", id).single();
+    if (sourceError) throw new Error(sourceError.message);
+    const pdf = await download(db, source.file_path);
     for (;;) {
-      const v = await stepImport(db, id);
+      const v = await stepImport(db, id, pdf);
       if (v.status === "ready" && v.draft?.auto) { await autoSave(db, id); return "saved"; }
       if (v.status !== "reading") return v.status;
       // 남은 시간이 한 단계(읽기 ≈ 25초, 묶기 ≈ 50초)보다 적으면 다음 kick 에 넘긴다
@@ -134,7 +138,7 @@ export async function getImport(db: Db, id: string): Promise<ImportView> {
  *   다 읽었으면: U번호를 붙이고 묶기(약 40~50초) → draft 저장, status = ready
  * 도중에 실패해도 저장된 쪽은 남아 있어서, 다시 부르면 이어서 한다.
  */
-export async function stepImport(db: Db, id: string): Promise<ImportView> {
+export async function stepImport(db: Db, id: string, sourcePdf?: Uint8Array): Promise<ImportView> {
   const { data: row, error } = await db
     .from("imports")
     .select("file_path, status, page_count, pages_done, units, usage, draft")
@@ -145,7 +149,7 @@ export async function stepImport(db: Db, id: string): Promise<ImportView> {
   /** 읽는 동안 draft 칸에는 학생이 알려 준 프로젝트 이름만 있다 (D100) */
   const hints: string[] = (row.draft as { hints?: string[] } | null)?.hints ?? [];
 
-  const pdf = await download(db, row.file_path);
+  const pdf = sourcePdf ?? await download(db, row.file_path);
   const total: number = row.page_count ?? (await pageCount(pdf));
   if (total > MAX_PAGES) throw new Error(`${MAX_PAGES}쪽까지 가져올 수 있어요. (이 파일은 ${total}쪽)`);
 
@@ -153,7 +157,9 @@ export async function stepImport(db: Db, id: string): Promise<ImportView> {
     const ranges = Array.from({ length: PARALLEL }, (_, i) => row.pages_done + i * BATCH + 1)
       .filter((from) => from <= total)
       .map((from) => [from, Math.min(total, from + BATCH - 1)] as const);
-    const results = await Promise.all(ranges.map(([a, b]) => ocrPages(pdf, a, b)));
+    // A 150MB PDF parsed 24 times in parallel can exhaust server memory. Share one parsed document per step.
+    const parsed = await PDFDocument.load(pdf);
+    const results = await Promise.all(ranges.map(([a, b]) => ocrPages(pdf, a, b, undefined, parsed)));
     const done = ranges.at(-1)![1];
     // pages_done 이 그대로일 때만 덧붙인다: 같은 단계가 두 번 동시에 불려도 쪽이 겹치지 않는다
     const { error: saveError } = await db

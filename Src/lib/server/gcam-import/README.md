@@ -16,7 +16,7 @@ PDF는 글자 없이 이미지로만 되어 있어서, OpenAI로 글자를 읽�
 
 학생이 기다리지 않도록 읽기·묶기는 서버가 끝까지 한다. 화면은 진행률만 본다.
 
-1. `startImport` → 받은 주소로 PDF PUT
+1. `startImport` → 서명된 경로로 PDF TUS 재개형 업로드 (파일당 200MiB, 여러 파일 선택 가능)
 2. `runImportInBackground(id)`: 쪽 수 한도 같은 바로 알 수 있는 실패만 돌려주고, 나머지는 `after()`로 응답 뒤에 `runImport`(stepImport 반복, 한 번에 최대 250초)
 3. `pollImport(id)`: 진행 칩(`components/gcam-import/ImportChip.tsx`)과 가져오기 창이 3~4초마다 부른다. `reading` 인데 `updated_at` 이 2분 넘게 그대로면(서버 재시작·함수 한도) 그 자리에서 일꾼을 다시 돌린다 — 새 칸 없이 판단 (`lib/core/gcam-import/stale.ts`)
 4. `getActiveImport()`: 아직 저장하지 않은 최근 가져오기(7일 이내). 레이아웃이 칩을 그리고, 창을 열면 이어서 보여 준다
@@ -37,29 +37,24 @@ PDF는 글자 없이 이미지로만 되어 있어서, OpenAI로 글자를 읽�
 서버 액션은 `app/(app)/projects/importActions.ts`에 있습니다. 모두 `{ ok: true, ... }` 또는 `{ ok: false, message }`를 돌려줍니다.
 
 ```ts
-import { startImport, stepImport, confirmImport } from "@/app/(app)/projects/importActions";
-import { noteText } from "@/lib/core/index.ts";
+import { startImport, runImportInBackground, pollImport } from "@/app/(app)/projects/importActions";
+import { prepareUpload } from "@/lib/client/uploads/prepareUpload";
+import { uploadResumable } from "@/lib/client/uploads/resumableUpload";
 
-// ① 가져오기를 만들고, 받은 주소로 PDF를 직접 올린다 (서버를 거치지 않음, 30MB까지)
+// ① 가져오기를 만들고, 브라우저에서 Storage로 직접 올린다 (서버를 거치지 않음)
 const s = await startImport(file.name);
-await fetch(s.uploadUrl, { method: "PUT", body: file, headers: { "content-type": "application/pdf" } });
+const prepared = await prepareUpload(file);
+await uploadResumable(prepared.file, { ...s, mime: "application/pdf" }, setProgress);
 
-// ② ready 가 될 때까지 반복. 한 번에 약 30쪽씩 읽고, 다 읽으면 묶는다 (마지막 한 번이 40~50초)
-let r = await stepImport(s.id);
-while (r.ok && r.import.status === "reading") {
-  setProgress(r.import.pages_done, r.import.page_count);   // 진행률
-  r = await stepImport(s.id);
-}
-// 실패(r.ok === false)하면 r.message 를 보여 주고, "다시 시도"에서 stepImport 를 다시 부르면 이어서 한다
-
-// ③ 미리보기: r.import.draft 를 화면에 그린다. 노트 본문은 noteText(r.import.units, note.unit_ids)
-// ④ 학생이 고친 draft 를 그대로 보낸다
-const done = await confirmImport(s.id, editedDraft);   // done.message: "노트 12개를 만들고 0개를 갱신했어요"
+// ② 읽기·묶기·저장은 서버에서 진행한다. 창을 닫아도 계속된다.
+await runImportInBackground(s.id);
+// ③ 화면은 상태만 조회한다. 저장되면 결과에서 프로젝트별 노트를 본다.
+const r = await pollImport(s.id);
 ```
 
-**시간 제한**: 가장 긴 단계(묶기)가 40~50초이고, Vercel 프로젝트의 함수 제한은 300초라 따로 설정할 것이 없습니다.
+**시간 제한**: 한 번의 서버 실행은 250초 예산을 두고, 남은 단계는 이후 진행 조회에서 이어서 실행합니다. 실제 함수 제한은 배포 설정에서 확인합니다.
 
-새로고침해서 화면이 처음으로 돌아가도, 가져오기 `id`를 기억해 두었다면 `getImport(id)`로 이어서 열 수 있습니다.
+여러 PDF를 한 번에 고르면 브라우저가 차례로 전송하며, 각 PDF에 `imports.id`가 하나씩 생깁니다. 진행 상태는 파일별로 표시하고 브라우저 세션에 ID 목록을 보관합니다.
 
 ## 프로젝트가 아닌 기록을 나누는 방법 (2026-11-27 개편)
 

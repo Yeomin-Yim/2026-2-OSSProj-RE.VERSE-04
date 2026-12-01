@@ -16,8 +16,9 @@ import { prepareFile, addFile, openFile } from "@/app/(app)/projects/actions";
 // ① 업로드 주소 받기 (받지 않는 형식이면 여기서 ok:false)
 const p = await prepareFile(file.name);
 if (!p.ok) return toast(p.message);
-// ② 브라우저가 Storage 에 직접 올리기 (30MB까지)
-await fetch(p.uploadUrl, { method: "PUT", body: file, headers: { "content-type": p.mime } });
+// ② 브라우저가 Storage 에 직접 재개형으로 올리기 (파일당 200MiB까지)
+const prepared = await prepareUpload(file);
+await uploadResumable(prepared.file, p, (percent) => setProgress(percent));
 // ③ 노트 만들기. message 를 알림으로 보여 준다 (글자가 없는 PDF, 너무 긴 글 등도 여기서 알려 줌)
 const r = await addFile({ recordId: p.recordId, project_id, title, fileName: file.name });
 
@@ -32,7 +33,8 @@ const o = await openFile(record.id);   // o.url
 | DOCX | `document` | 파일 + 추출한 글 |
 | JPG · PNG · WEBP | `photo` | 파일만 (증빙). 사진 설명은 만들지 않는다 |
 
-- 제한: PDF 50쪽, 글 20,000자(넘으면 앞부분만 분석하고 원본은 그대로 저장), 파일 30MB.
+- 제한: PDF 50쪽, 파일 200MiB. Storage 프로젝트 전체 한도도 200MiB 이상이어야 합니다.
+- 사진은 자동 축소를 시도하고 PDF는 글자 층을 유지하는 최적화만 시도합니다. 파일이 충분히 줄지 않으면 원본을 올립니다.
 - 받지 않는 것: HWP, PPTX, XLSX. PDF로 바꿔서 올리면 됩니다.
 - 화면의 `record.raw_text`에는 추출한 글이 들어 있습니다. 학생이 본문을 고치면 새 버전이 생기고, 파일은 새 버전에도 그대로 붙어 있습니다.
 - 기록을 지우면 Storage 의 파일도 지워집니다.
