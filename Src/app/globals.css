@@ -1874,3 +1874,9 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .ov-pen svg{width:14px;height:14px}
 /* 버튼 안 점 세 개 (D116) */
 .btn .loading-dots,.sec-ai .loading-dots,.tool-btn .loading-dots,.ov-gen .loading-dots{margin-left:3px}
+/* 편집 칸 다듬기 (D117)
+   - 분량 안내와 '전체 초안 다시 만들기'는 늘 두 줄(안내가 짧으면 같은 줄에 붙던 것)
+   - 칸 제목 줄(버튼 포함)과 아래 안내 글 사이를 살짝 띄운다 */
+.draft-tools{flex-direction:column;align-items:flex-start;gap:8px}
+.sec-h{row-gap:6px;margin-bottom:6px}
+.sec .g{margin-top:0;line-height:1.55}

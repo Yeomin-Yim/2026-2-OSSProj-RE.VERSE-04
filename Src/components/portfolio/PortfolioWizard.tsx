@@ -785,7 +785,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
             )}
             {legacy.has(cur) && (
               <div className="need-box" style={{ marginBottom: 8 }}>
-                <span><b>예전에 만든 초안이에요.</b> 지금 구성(상세형 목표·의사결정, 간단형 배운 점 등)으로 기록을 더 활용하려면 <b>초안 다시 만들기</b>를 눌러 주세요. 직접 고친 항목은 그대로 둬요.</span>
+                <span><b>예전에 만든 초안이에요.</b> 지금 구성(상세형 목표·의사결정, 간단형 배운 점 등)으로 기록을 더 활용하려면 <b>전체 초안 다시 만들기</b>를 눌러 주세요. 직접 고친 항목은 그대로 둬요.</span>
               </div>
             )}
             <div className="draft-tools">
@@ -794,7 +794,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
                 {empty ? ` · 비어 있는 칸 ${empty}개` : ""}
               </span>
               <button className="btn sm" disabled={drafting} onClick={() => redraft(cur)}>
-                {drafting ? <><Icon name="sparkle" />새 초안을 쓰는 중<LoadingDots /></> : <><Icon name="sparkle" />초안 다시 만들기</>}
+                {drafting ? <><Icon name="sparkle" />새 초안을 쓰는 중<LoadingDots /></> : <><Icon name="sparkle" />전체 초안 다시 만들기</>}
               </button>
             </div>
             {variant === "simple" && infoBlock(cur)}
