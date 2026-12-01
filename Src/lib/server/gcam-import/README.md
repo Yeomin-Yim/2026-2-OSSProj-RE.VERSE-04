@@ -19,7 +19,7 @@ PDF는 글자 없이 이미지로만 되어 있어서, OpenAI로 글자를 읽�
 1. `startImport` → 서명된 경로로 PDF TUS 재개형 업로드 (파일 하나당 50MB, 여러 파일 선택 가능)
 2. `runImportInBackground(id)`: 쪽 수 한도 같은 바로 알 수 있는 실패만 돌려주고, 나머지는 `after()`로 응답 뒤에 `runImport`(stepImport 반복, 한 번에 최대 250초)
 3. `pollImport(id)`: 진행 칩(`components/gcam-import/ImportChip.tsx`)과 가져오기 창이 3~4초마다 부른다. `reading` 인데 `updated_at` 이 2분 넘게 그대로면(서버 재시작·함수 한도) 그 자리에서 일꾼을 다시 돌린다 — 새 칸 없이 판단 (`lib/core/gcam-import/stale.ts`)
-4. `getActiveImport()`: 아직 저장하지 않은 최근 가져오기(7일 이내). 레이아웃이 칩을 그리고, 창을 열면 이어서 보여 준다
+4. `getActiveImports()` / `pollImports()`: 아직 결과를 안 본 가져오기 전부(7일 이내, D137). 레이아웃이 칩을 그리고, 창을 열면 여러 개면 목록·하나면 그 화면으로 이어서 보여 준다
 5. 다 읽으면(`ready`) 칩이 "회고록을 다 읽었어요 · 확인하고 저장하기" → `/projects?import=open` 에서 결과 창
 
 아래 '화면에서 쓰는 순서'의 반복 호출(stepImport 루프)은 백그라운드 일꾼 안에서 그대로 쓰인다.

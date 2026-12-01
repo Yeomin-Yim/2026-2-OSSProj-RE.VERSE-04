@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  answerImportAsk, discardImport, getActiveImport, importNoteText, importProjectNotes, setImportHints, markImportSeen, pollImport, retryImport, runImportInBackground, saveReadyImport, startImport, undoImport,
+  acceptImportAsks, answerImportAsk, discardImport, getActiveImports, importNoteText, importProjectNotes, setImportHints, markImportSeen, pollImport, retryImport, runImportInBackground, saveReadyImport, startImport, undoImport,
 } from "@/app/(app)/projects/importActions";
 import type { ImportBrief } from "@/lib/server/gcam-import/import";
 import type { ImportResult } from "@/lib/server/gcam-import/draft";
@@ -22,26 +22,15 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { announceImport } from "./ImportChip";
 import { MAX_UPLOAD_BYTES, prepareUpload } from "@/lib/client/uploads/prepareUpload";
+import { importStage, type ImportStage } from "@/lib/core/index.ts";
 import { uploadResumable } from "@/lib/client/uploads/resumableUpload";
 
 const MAX_BYTES = MAX_UPLOAD_BYTES;
 const MAX_PAGES = 120; // import.ts MAX_PAGES
-const BATCH_KEY = "reverse.gcam-import-batch-v1";
 const POLL_MS = 3000;
 /** 확인할 노트는 한 번에 2개까지 (설계 원칙) */
 const ASK_AT_ONCE = 2;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** 여러 파일 목록의 한 줄: 지금 어느 단계인지 (D134). 숫자는 서버가 저장한 쪽수만 쓴다 */
-function batchStage(b: ImportBrief): Pick<BatchItem, "message" | "done" | "total" | "busy"> {
-  const total = b.page_count;
-  const done = Math.min(b.pages_done, total ?? b.pages_done);
-  if (b.status === "saved") return { message: "프로젝트로 정리했어요", done, total, busy: false };
-  if (b.status === "ready" || b.status === "saving") return { message: "프로젝트에 정리해서 저장하는 중 · 거의 다 됐어요", done, total, busy: true };
-  if (!total) return { message: "쪽수를 확인하고 있어요", done: 0, total, busy: true };
-  if (done >= total) return { message: "다 읽었어요 · 프로젝트로 묶는 중 (1분쯤)", done, total, busy: true };
-  return { message: `글자 읽는 중 · ${done} / ${total}쪽`, done, total, busy: false };
-}
-
 const UPLOAD_FAILED = "PDF를 끝까지 올리지 못했어요. 인터넷 연결을 확인한 뒤 같은 파일을 다시 골라 주세요. 지금까지 쓴 기록은 그대로예요.";
 
 type Phase =
@@ -54,8 +43,8 @@ type Phase =
   | { k: "undone" }
   | { k: "error"; message: string; canRetry: boolean };
 
-/** done/total: 읽은 쪽 · 전체 쪽. busy: 묶기·저장처럼 쪽수로 셀 수 없는 단계 (D134) */
-type BatchItem = { key: string; name: string; id?: string; status: "ready" | "uploading" | "reading" | "saved" | "error"; progress: number; seen?: boolean; message?: string; done?: number; total?: number | null; busy?: boolean };
+/** stage: 단계 n/4 와 막대 (D137). 숫자는 서버가 저장한 쪽수·전송률만 */
+type BatchItem = { key: string; name: string; id?: string; status: "ready" | "uploading" | "reading" | "saved" | "error"; progress: number; seen?: boolean; message?: string; stage?: ImportStage };
 
 interface Props {
   myProjects: { id: string; title: string }[];
@@ -85,8 +74,7 @@ export function ImportModal({ myProjects, onClose }: Props) {
     const next = update(batchRef.current);
     batchRef.current = next;
     setBatch(next);
-    // Store only ids for finished uploads. Filenames come back from the authenticated server response.
-    try { sessionStorage.setItem(BATCH_KEY, JSON.stringify(next.filter((x) => x.id && (x.status === "reading" || x.status === "saved")).map(({ id, key }) => ({ id, key })))); } catch { /* best effort */ }
+    // 브라우저에는 목록을 저장하지 않는다 (D137): 다시 열면 서버의 '아직 안 본 회고록' 목록으로 그린다
   }, []);
   const patchBatch = useCallback((key: string, change: Partial<BatchItem>) => {
     changeBatch((list) => list.map((item) => item.key === key ? { ...item, ...change } : item));
@@ -145,7 +133,7 @@ export function ImportModal({ myProjects, onClose }: Props) {
           if (!alive.current) return;
           if (!r.ok) { patchBatch(item.key, { status: "error", message: r.message }); continue; }
           if (r.import.status === "reading" && r.import.failure) { patchBatch(item.key, { name: r.import.file_name, status: "error", message: r.import.failure.message }); continue; }
-          patchBatch(item.key, { name: r.import.file_name, status: r.import.status === "saved" ? "saved" : "reading", seen: !!r.import.result?.seen, ...batchStage(r.import) });
+          patchBatch(item.key, { name: r.import.file_name, status: r.import.status === "saved" ? "saved" : "reading", seen: !!r.import.result?.seen, stage: importStage(r.import), message: undefined });
           if (r.import.status === "saved") router.refresh();
         }
         await sleep(POLL_MS);
@@ -157,21 +145,23 @@ export function ImportModal({ myProjects, onClose }: Props) {
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
-    try {
-      const stored = JSON.parse(sessionStorage.getItem(BATCH_KEY) || "[]") as { id: string; key: string }[];
-      if (stored.length) {
-        changeBatch(() => stored.map((x) => ({ ...x, name: "파일 상태 확인 중", status: "reading", progress: 100 })));
-        setPhase({ k: "batch" });
-        void watchBatch();
-        return;
-      }
-    } catch { /* old/corrupt session entry */ }
-    getActiveImport()
+    // 아직 결과를 안 본 회고록이 여럿이면 목록으로, 하나면 그 화면으로 (D137). 서버 상태 그대로라 끝난 건 바로 '결과 보기'
+    getActiveImports()
       .then((r) => {
-        if (!alive.current || !r.ok || !r.import) return;
-        setId(r.import.id);
-        show(r.import);
-        if (r.import.status === "reading" || r.import.status === "saving" || (r.import.status === "ready" && r.import.auto)) void watch(r.import.id);
+        if (!alive.current || !r.ok || !r.imports.length) return;
+        if (r.imports.length > 1) {
+          changeBatch(() => r.imports.map((b) => ({
+            key: b.id, id: b.id, name: b.file_name, progress: 100, seen: !!b.result?.seen, stage: importStage(b),
+            ...(b.failure ? { status: "error" as const, message: b.failure.message } : { status: b.status === "saved" ? "saved" as const : "reading" as const }),
+          })));
+          setPhase({ k: "batch" });
+          void watchBatch();
+          return;
+        }
+        const one = r.imports[0];
+        setId(one.id);
+        show(one);
+        if (one.status === "reading" || one.status === "saving" || (one.status === "ready" && one.auto)) void watch(one.id);
       })
       .catch(() => { /* 못 불러와도 새로 올리면 된다 */ });
   }, [show, watch, watchBatch, changeBatch]);
@@ -198,14 +188,14 @@ export function ImportModal({ myProjects, onClose }: Props) {
           createdId = started.id;
           patchBatch(key, { id: started.id, message: prepared.note });
           try {
-            await uploadResumable(prepared.file, { ...started, mime: "application/pdf" }, (progress) => patchBatch(key, { progress }));
+            await uploadResumable(prepared.file, { ...started, mime: "application/pdf" }, (progress) => patchBatch(key, { progress, stage: importStage({ status: "reading", page_count: null, pages_done: 0 }, progress) }));
           } catch {
             throw new Error(UPLOAD_FAILED);
           }
           createdId = null; // 다 올라갔다: 이제부터는 서버가 맡는다
           const run = await runImportInBackground(started.id);
           if (!run.ok) throw new Error(run.message);
-          patchBatch(key, { status: "reading", progress: 100, message: "업로드 완료 · 읽는 중" });
+          patchBatch(key, { status: "reading", progress: 100, message: undefined, stage: importStage(run.import) });
           announceImport(run.import);
         } catch (error) {
           // 올리다 끊겼으면 빈 가져오기가 '읽는 중'으로 남지 않게 바로 지운다 (D133)
@@ -296,9 +286,22 @@ export function ImportModal({ myProjects, onClose }: Props) {
       if (batchRef.current.length) {
         const item = batchRef.current.find((x) => x.id === id);
         if (item) patchBatch(item.key, { seen: true });
-      } else announceImport(null);
+      }
+      announceImport(null); // 칩이 서버에 다시 묻는다: 다 본 회고록은 빠진다
     }
-    if (batchRef.current.length) { setPhase({ k: "batch" }); return; }
+    if (batchRef.current.length) {
+      // 모두 끝났고 모두 확인했으면 목록으로 돌아가지 않고 닫는다 (D137). 다음에 열면 새로 고르기부터
+      const list = batchRef.current;
+      const allSeen = list.every((x) => x.status === "error" || (x.status === "saved" && x.seen));
+      if (allSeen && !list.some((x) => x.status === "error")) {
+        toast(`회고록 ${list.length}개를 모두 정리했어요`);
+        changeBatch(() => []);
+        onClose();
+        return;
+      }
+      setPhase({ k: "batch" });
+      return;
+    }
     onClose();
   }
 
@@ -357,18 +360,19 @@ export function ImportModal({ myProjects, onClose }: Props) {
           <p className="imp-lead">선택한 PDF {batch.length}개를 파일별로 올리고 정리해요. 다 올라간 파일은 창을 닫아도 서버가 끝까지 정리해요.</p>
           <ul className="upl-list">
             {batch.map((item) => <li key={item.key} className="upl-item">
-              <div className="body"><b>{item.name}</b><small className="msg">{item.message || (item.status === "saved" ? "정리 완료" : item.status === "ready" ? "대기 중" : item.status === "uploading" ? "올리는 중" : item.status === "error" ? "실패" : "읽는 중")}</small>
-                {item.status === "uploading" && <progress value={item.progress} max={100} aria-label={`${item.name} 전송률`} />}
-                {item.status === "reading" && (item.busy || !item.total
-                  ? <progress aria-label={`${item.name} 정리 중`} />
-                  : <progress value={item.done ?? 0} max={item.total} aria-label={`${item.name} 읽은 쪽`} />)}
+              <div className="body"><b>{item.name}</b>
+                <small className="msg">{item.status === "error" ? (item.message || "실패했어요")
+                  : item.status === "saved" ? (item.seen ? "정리 완료 · 확인했어요" : "정리 완료 · 결과를 확인해 주세요")
+                  : item.status === "ready" ? "차례를 기다리는 중"
+                  : item.stage ? `${item.stage.step}/4 ${item.stage.label}${item.stage.detail ? ` · ${item.stage.detail}` : ""}`
+                  : item.message || "준비하는 중"}</small>
+                {(item.status === "uploading" || item.status === "reading") && <progress value={item.stage?.pct ?? 0} max={100} aria-label={`${item.name} 진행률`} />}
               </div>
-              {item.status === "uploading" && <span>{item.progress}%</span>}
               {item.status === "saved" && item.id && <button className="btn sm" onClick={() => { setId(item.id!); void pollImport(item.id!).then((r) => { if (r.ok) show(r.import); }); }}>결과 보기</button>}
             </li>)}
           </ul>
           <div className="modal-actions">
-            {!batchUploading && batch.every((item) => item.status === "error" || (item.status === "saved" && item.seen)) && <button className="btn" onClick={() => { try { sessionStorage.removeItem(BATCH_KEY); } catch { /* no-op */ } changeBatch(() => []); setPhase({ k: "pick" }); }}>다른 파일 고르기</button>}
+            {!batchUploading && batch.every((item) => item.status === "error" || (item.status === "saved" && item.seen)) && <button className="btn" onClick={() => { changeBatch(() => []); setPhase({ k: "pick" }); }}>다른 파일 고르기</button>}
             <button className="btn primary" disabled={batchUploading} onClick={onClose}>{batchUploading ? "올리는 중…" : "닫기"}</button>
           </div>
         </div>
@@ -427,6 +431,11 @@ export function ImportModal({ myProjects, onClose }: Props) {
           onAnswer={(rid, pid) => void act(() => answerImportAsk(id, rid, pid), (r) => { if ("import" in r) show(r.import); })}
           onUndo={() => void act(() => undoImport(id), () => { announceImport(null); setPhase({ k: "undone" }); router.refresh(); })}
           onDone={() => void finish()}
+          onAccept={async () => {
+            const r = await acceptImportAsks(id);
+            if (!r.ok) { toast(r.message); return false; }
+            return true;
+          }}
         />
       )}
 
@@ -591,8 +600,8 @@ function NoteLine({ id, title, date }: { id: string; title: string; date: string
 }
 
 /** 결과 한 장 (D039): 어디에 몇 개 들어갔는지 · 확인할 노트 2개씩 · 되돌리기 */
-function ResultView({ importId, myProjects, result, busy, onOpen, onAnswer, onUndo, onDone }: {
-  importId: string; myProjects: { id: string; title: string }[]; result: ImportResult; busy: boolean;
+function ResultView({ importId, myProjects, result, busy, onOpen, onAnswer, onUndo, onDone, onAccept }: {
+  importId: string; myProjects: { id: string; title: string }[]; result: ImportResult; busy: boolean; onAccept: () => Promise<boolean>;
   onOpen: (projectId: string) => void; onAnswer: (recordId: string, projectId: string) => void; onUndo: () => void; onDone: () => void;
 }) {
   const [undoAsk, setUndoAsk] = useState(false);
@@ -600,6 +609,7 @@ function ResultView({ importId, myProjects, result, busy, onOpen, onAnswer, onUn
   // 아직 정하지 않은 노트가 있는데 다른 곳으로 가려 하면 한 번 묻는다 (D101): 무엇을 확인해야 하는지 모르고 넘어가지 않게
   const router = useRouter();
   const [leave, setLeave] = useState<{ go: () => void } | null>(null);
+  const [accepting, setAccepting] = useState(false);
   const asksRef = useRef<HTMLElement>(null);
   const guard = (go: () => void) => (open.length ? setLeave({ go }) : go());
   const focusAsks = () => {
@@ -684,10 +694,14 @@ function ResultView({ importId, myProjects, result, busy, onOpen, onAnswer, onUn
       {leave ? (
         <div className="imp-confirm" role="alertdialog" aria-label="정하지 않은 노트 확인">
           <b>아직 어디 둘지 정하지 않은 노트가 {open.length}개 있어요</b>
-          <p>지금 넘어가면 &apos;(지금)&apos; 표시된 곳에 그대로 둘게요. 나중에 프로젝트에서 ⋮ 메뉴로 옮길 수도 있어요.</p>
+          <p>&apos;이대로 진행하기&apos;를 누르면 파란색 &apos;(지금)&apos; 표시된 프로젝트에 그대로 둘게요. 나중에 프로젝트에서 ⋮ 메뉴로 언제든 옮길 수 있어요.</p>
           <div className="modal-actions">
-            <button className="btn" onClick={() => { const g = leave.go; setLeave(null); g(); }}>그대로 두고 넘어가기</button>
-            <button className="btn primary" onClick={focusAsks}>노트 정하기</button>
+            <button className="btn" disabled={accepting} onClick={focusAsks}>다시 정해 보기</button>
+            <button className="btn primary" disabled={accepting} onClick={() => {
+              const g = leave.go;
+              setAccepting(true);
+              void onAccept().then((ok) => { setAccepting(false); if (ok) { setLeave(null); g(); } });
+            }}>{accepting ? "정리하는 중…" : "이대로 진행하기"}</button>
           </div>
         </div>
       ) : undoAsk ? (

@@ -19,6 +19,7 @@ export * from "./postings/public.ts";
 export * from "./search.ts";
 export * from "./gcam-import/stale.ts";
 export * from "./gcam-import/failure.ts";
+export * from "./gcam-import/progress.ts";
 export * from "./gcam-import/place.ts";
 export * from "./projects/pdfLines.ts";
 export * from "./projects/safeLinks.ts";
