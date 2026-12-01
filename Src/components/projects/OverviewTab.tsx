@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { generateOverview, saveOverview } from "@/app/(app)/projects/actions";
+import { LoadingDots } from "@/components/ui/LoadingDots";
 import { Icon } from "@/components/ui/Icon";
 import { useAction } from "@/components/ui/Toast";
 import type { AiOverview, Overview, RecordView } from "./types";
@@ -79,7 +80,7 @@ export function OverviewTab({ projectId, overview, ai, records, source = null, c
             disabled={gen.pending}
             onClick={() => gen.run(() => generateOverview(projectId))}
           >
-            <Icon name="rewrite" />{gen.pending ? "기록 읽는 중…" : !ai ? "AI로 정리하기" : changed ? "AI 다시 정리" : "AI로 다시 정리"}
+            <Icon name="rewrite" />{gen.pending ? <>기록 읽는 중<LoadingDots /></> : !ai ? "AI로 정리하기" : changed ? "AI 다시 정리" : "AI로 다시 정리"}
           </button>
         </div>
       </div>

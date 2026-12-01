@@ -96,7 +96,7 @@ function edgeLabel(n: ExNode, mode: Mode, demo: boolean) {
   if (n.kind === "target") return demo ? "추천 대학" : "개설 대학";
   if (n.kind === "recommend") return mode === "college" ? "추천 학과" : "추천 직무";
   if (n.kind === "posting") return "채용공고";
-  if (n.kind === "info") return "준비 정보";
+  if (n.kind === "info") return n.action === "checklist" ? "할 일" : "준비 정보";
   return "";
 }
 
@@ -118,7 +118,8 @@ export function buildLayout({ data, mode, path, projects, notes, noteCount, move
   if (mode) {
     const root = data[mode].root;
     const pathNodes = path.map((id) => findNode(data, mode, id)).filter((n): n is ExNode => !!n);
-    const kids = childrenOf(data, mode, path).filter((n) => n.id !== root.id && !pathNodes.some((p) => p.id === n.id));
+    // 같은 id 가 두 번 오면 React 키가 겹쳐 지난 화면의 노드가 지워지지 않고 남는다 (D106)
+    const kids = [...new Map(childrenOf(data, mode, path).filter((n) => n.id !== root.id && !pathNodes.some((p) => p.id === n.id)).map((n) => [n.id, n])).values()];
     let prev: LNode = { id: root.id, kind: "root", label: root.label, sub: root.sub, x: X0, y: 0, ref: root, onPath: true };
     nodes.push(prev);
     pathNodes.forEach((n, i) => {

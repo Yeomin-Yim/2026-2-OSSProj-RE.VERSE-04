@@ -36,18 +36,23 @@ export function SceneHold() {
       const hold = sceneHoldMs(performance.now() - born);
       if (hold < 40) return;
 
-      const r = scene.getBoundingClientRect();
+      // 장면만이 아니라 로딩 화면 전체(제목 줄 포함)를 덮는다 (D120): 실제 화면의 머리(포트폴리오 단계 줄 등)가
+      // 로딩 머리와 높이가 달라, 장면 위로 실제 머리가 반쯤 잘려 비쳐 보였다
+      const page = scene.closest<HTMLElement>(".page") ?? scene;
+      const r = page.getBoundingClientRect();
       if (r.width === 0 || r.bottom < 0 || r.top > window.innerHeight) return;
+      const top = Math.max(r.top, document.querySelector<HTMLElement>(".topbar")?.getBoundingClientRect().bottom ?? 0);
       const box = document.createElement("div");
       box.className = "scene-ghost";
-      // 장면 자리부터 화면 아래까지 바탕색으로 덮어, 그 사이 들어온 내용을 가린다
-      box.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;bottom:0;z-index:40;background:${getComputedStyle(document.body).backgroundColor || "#F4F7FC"};transition:opacity .3s ease`;
-      const clone = scene.cloneNode(true) as HTMLElement;
+      box.style.cssText = `position:fixed;left:${r.left}px;top:${top}px;width:${r.width}px;bottom:0;z-index:35;overflow:hidden;background:${getComputedStyle(document.body).backgroundColor || "#F4F7FC"};transition:opacity .3s ease`;
+      const clone = page.cloneNode(true) as HTMLElement;
       clone.style.animation = "none"; // 이미 다 나타난 상태로
       clone.style.margin = "0";
+      clone.style.marginTop = `${r.top - top}px`;
+      clone.querySelectorAll<HTMLElement>("*").forEach((el) => { if (el.classList.contains("load-scene")) el.style.animation = "none"; });
       box.appendChild(clone);
       document.body.appendChild(box);
-      syncAnimations(scene, clone);
+      syncAnimations(page, clone);
       ghost = box;
       window.setTimeout(() => {
         if (ghost !== box) return;

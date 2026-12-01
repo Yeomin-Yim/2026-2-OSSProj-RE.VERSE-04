@@ -2,7 +2,8 @@
 
 import { requireUser } from "@/lib/server/auth";
 import { savePortfolio as save, type PortfolioPatch } from "@/lib/server/student/portfolio";
-import { draftProject as draft, refineText as refine } from "@/lib/server/student/portfolio-ai";
+import { draftAltContent as draftAlt, draftProfileField as draftProfile, refineText as refine, type ProfileAiField } from "@/lib/server/student/portfolio-ai";
+import { draftProject as draft } from "@/lib/server/student/portfolio-draft";
 import type { RefineMode } from "@/lib/core/index.ts";
 
 /** 포트폴리오 저장 (portfolios 표). 처음 저장이면 새 줄을 만들고 id 를 돌려준다. */
@@ -33,5 +34,25 @@ export async function refineText(mode: RefineMode, text: string) {
     return { ok: true as const, data: await refine(mode, String(text).slice(0, 1000)) };
   } catch (e) {
     return { ok: false as const, message: e instanceof Error ? e.message : "다듬지 못했어요." };
+  }
+}
+
+/** 대체서식 ③ 활동내용 AI 초안 (D110). 저장은 화면이 한다 */
+export async function draftAltContent(projectId: string, limit = 100) {
+  const { supabase } = await requireUser();
+  try {
+    return { ok: true as const, data: await draftAlt(supabase, projectId, Math.min(300, Math.max(30, limit))) };
+  } catch (e) {
+    return { ok: false as const, message: e instanceof Error ? e.message : "활동내용을 쓰지 못했어요." };
+  }
+}
+
+/** 표지·나의 소개 칸 AI (D118). 저장은 화면이 한다 */
+export async function draftProfileField(field: ProfileAiField, projectIds: string[], written: string) {
+  const { supabase } = await requireUser();
+  try {
+    return { ok: true as const, data: await draftProfile(supabase, field, projectIds.slice(0, 8), String(written ?? "").slice(0, 8000)) };
+  } catch (e) {
+    return { ok: false as const, message: e instanceof Error ? e.message : "쓰지 못했어요." };
   }
 }

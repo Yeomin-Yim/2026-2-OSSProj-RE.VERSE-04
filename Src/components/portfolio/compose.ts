@@ -32,6 +32,8 @@ export type ProjectContent = Partial<Record<SecKey, string>> & {
   evidence?: string[];
   cover?: string;
   _src?: Partial<Record<SecKey, Origin>>;
+  /** 초안을 만들 때의 기록 지문 (place.ts basisOf). 지금 기록과 다르면 '기록이 바뀌었어요' (D107) */
+  _basis?: string;
 };
 export type ContentMap = Record<string, ProjectContent>;
 export const META = "_meta";
@@ -48,7 +50,7 @@ export interface SectionDef {
 }
 
 export const SIMPLE_SECTIONS: SectionDef[] = [
-  { key: "intro", no: "", label: "프로젝트 한 줄 소개", guide: "이 프로젝트를 한 문장으로 소개해요. 표지·목록에도 쓰여요.", soft: 80, rows: 2, single: true },
+  { key: "intro", no: "", label: "프로젝트 한 줄 소개", guide: "이 프로젝트를 소개해요. 표지·목록에도 쓰여요. (1문장)", soft: 80, rows: 2, single: true },
   { key: "problem", no: "2", label: "프로젝트 개요 및 목표", guide: "어떤 문제를 보고 무엇을 하려 했나요? (2~3문장)", soft: 160, rows: 4 },
   { key: "role", no: "3", label: "나의 핵심 역할", guide: "내가 맡고 직접 한 일 중 가장 중요한 것 (2~3문장)", soft: 150, rows: 4 },
   { key: "process", no: "4", label: "주요 실행 과정", guide: "어떤 방법으로 진행했나요? (2~3문장)", soft: 160, rows: 4 },
@@ -57,19 +59,17 @@ export const SIMPLE_SECTIONS: SectionDef[] = [
 ];
 
 export const DETAILED_SECTIONS: SectionDef[] = [
-  { key: "d_problem", no: "1", label: "프로젝트 배경과 문제 정의", guide: "시작한 배경, 문제를 발견한 계기, 조사·관찰로 확인한 내용, 해결할 문제의 범위", soft: 600, rows: 7 },
-  { key: "d_goal", no: "2", label: "프로젝트 목표 및 접근 방식", guide: "무엇을 목표로 했고 어떤 방법으로 접근하기로 했나요?", soft: 400, rows: 5 },
-  { key: "d_role", no: "3", label: "나의 역할과 구체적인 기여", guide: "직접 맡은 업무, 수행 방법, 내가 내린 판단, 팀 결과에 기여한 부분 (개인 기여가 확인되는 것만)", soft: 600, rows: 7 },
-  { key: "d_process", no: "4", label: "탐구 및 조사 과정", guide: "어떤 자료를 어떤 방법·도구로 수집하고 분석했나요?", soft: 700, rows: 8 },
-  { key: "d_decision", no: "5", label: "주요 실행 단계와 의사결정", guide: "어떤 순서로 진행했고, 중간에 무엇을 왜 결정했나요?", soft: 600, rows: 7 },
-  { key: "d_trial", no: "6", label: "시행착오와 문제 해결", guide: "문제 발생 → 원인 파악 → 해결 시도 → 수정 결과", soft: 500, rows: 6 },
-  { key: "d_feedback", no: "7", label: "피드백과 개선", guide: "실제로 받은 피드백, 고친 이유와 내용, 고친 뒤 확인한 결과", soft: 500, rows: 6 },
-  { key: "d_result", no: "8", label: "프로젝트 결과와 성과", guide: "최종 결과물과 특징, 확인된 성과, 해결하지 못한 한계", soft: 600, rows: 7 },
-  { key: "d_learning", no: "10", label: "성찰과 성장", guide: "새로 배운 것, 활동 전후 달라진 접근, 발전한 역량", soft: 500, rows: 6 },
-  { key: "d_next", no: "11", label: "향후 발전 방향", guide: "이후 프로젝트와의 연결, 다음에 시도하고 싶은 것", soft: 350, rows: 4 },
+  { key: "d_problem", no: "1", label: "프로젝트 배경과 문제 정의", guide: "시작한 배경, 문제를 발견한 계기, 조사·관찰로 확인한 내용, 해결할 문제의 범위 (4~6문장)", soft: 600, rows: 7 },
+  { key: "d_goal", no: "2", label: "프로젝트 목표 및 접근 방식", guide: "무엇을 목표로 했고 어떤 방법으로 접근하기로 했나요? (3~4문장)", soft: 400, rows: 5 },
+  { key: "d_role", no: "3", label: "나의 역할과 구체적인 기여", guide: "직접 맡은 업무, 수행 방법, 내가 내린 판단, 팀 결과에 기여한 부분 (4~6문장)", soft: 600, rows: 7 },
+  { key: "d_process", no: "4", label: "탐구 및 조사 과정", guide: "어떤 자료를 어떤 방법·도구로 수집하고 분석했나요? (4~6문장)", soft: 700, rows: 8 },
+  { key: "d_decision", no: "5", label: "주요 실행 단계와 의사결정", guide: "어떤 순서로 진행했고, 중간에 무엇을 왜 결정했나요? (4~5문장)", soft: 600, rows: 7 },
+  { key: "d_trial", no: "6", label: "시행착오와 문제 해결", guide: "문제 발생 → 원인 파악 → 해결 시도 → 수정 결과 (3~5문장)", soft: 500, rows: 6 },
+  { key: "d_feedback", no: "7", label: "피드백과 개선", guide: "실제로 받은 피드백, 고친 이유와 내용, 고친 뒤 확인한 결과 (3~5문장)", soft: 500, rows: 6 },
+  { key: "d_result", no: "8", label: "프로젝트 결과와 성과", guide: "최종 결과물과 특징, 확인된 성과, 해결하지 못한 한계 (4~6문장)", soft: 600, rows: 7 },
+  { key: "d_learning", no: "9", label: "성찰과 성장", guide: "새로 배운 것, 활동 전후 달라진 접근, 발전한 역량 (3~5문장)", soft: 500, rows: 6 },
+  { key: "d_next", no: "10", label: "향후 발전 방향", guide: "이후 프로젝트와의 연결, 다음에 시도하고 싶은 것 (2~3문장)", soft: 350, rows: 4 },
 ];
-/** 상세형 9번(증빙자료)은 글이 아니라 자료 선택이라 따로 그린다 */
-export const EVIDENCE_NO = "9";
 
 export const sectionsFor = (v: Variant) => (v === "simple" ? SIMPLE_SECTIONS : DETAILED_SECTIONS);
 export const keysFor = (v: Variant): readonly SecKey[] => (v === "simple" ? SIMPLE_KEYS : DETAILED_KEYS);

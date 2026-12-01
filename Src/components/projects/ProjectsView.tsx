@@ -212,7 +212,7 @@ export function ProjectsView(props: Props) {
                   <Link className="btn sm" href={`/graph?note=${n.id}`}>열기</Link>
                 </div>
               )) : (
-                <div className="empty-note">아직 진로탐색 노트가 없어요.<br />연결 그래프 › 진로 탐색에서 <b>+ 노트 추가</b>로 계획이나 알아볼 것을 자유롭게 적어 봐요.</div>
+                <div className="empty-note">아직 진로탐색 노트가 없어요.<br />연결 그래프 › 진로 탐색에서 <b>+ 진로탐색 노트 추가</b>로 계획이나 알아볼 것을 자유롭게 적어 봐요.</div>
               )}
             </>
           )}

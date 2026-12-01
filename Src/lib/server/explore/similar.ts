@@ -9,7 +9,20 @@ import type { Db } from "../auth";
 import { callJson, embedTexts } from "../openai";
 
 export interface SimilarPick { code: string; name: string; reason: string; projects: string[] }
-export interface SimilarState { hash: string; at: string; major: SimilarPick[]; job: SimilarPick[]; version: string }
+export interface SimilarState {
+  hash: string; at: string; major: SimilarPick[]; job: SimilarPick[]; version: string;
+  /** 'AI로 다시 추천' 직전 목록 (한 단계만 되돌린다, D108) */
+  prev?: { major?: SimilarPick[]; job?: SimilarPick[] };
+  /** 오늘(한국 날짜) 쓴 다시 추천 횟수 */
+  rerolls?: { day: string; n: number };
+}
+/** 'AI로 다시 추천'은 하루 5번까지 (예산, D108). 대학·취업 합쳐서 */
+export const REROLL_LIMIT = 5;
+const kstDay = (now = Date.now()) => new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
+export const rerollsUsed = (s: SimilarState | null, now = Date.now()) => (s?.rerolls?.day === kstDay(now) ? s.rerolls.n : 0);
+export function similarMeta(s: SimilarState) {
+  return { left: Math.max(0, REROLL_LIMIT - rerollsUsed(s)), limit: REROLL_LIMIT, undo: { college: !!s.prev?.major?.length, career: !!s.prev?.job?.length } };
+}
 /** 실패 뒤 다시 시도하지 않는 시간. 크레딧 소진·일시 장애 때 자동 새로고침마다 AI 를 다시 부르지 않게 (D40) */
 export const SIMILAR_RETRY_MS = 15 * 60 * 1000;
 const VERSION = "sim-2";
@@ -138,11 +151,46 @@ export async function refreshSimilar(db: Db, userId: string, texts: ProjectText[
   try {
     const cur = await readSimilar(db, userId);
     if (cur?.hash === similarHash(texts)) return;
-    await writeSimilar(db, userId, { similar: await computeSimilar(db, texts), similar_fail_at: null });
+    // 기록이 바뀌어 새로 고른다: 오늘 쓴 다시 추천 횟수는 이어 간다 (기록을 고쳐 횟수를 되살리지 않게)
+    await writeSimilar(db, userId, { similar: { ...(await computeSimilar(db, texts)), rerolls: cur?.rerolls }, similar_fail_at: null });
   } catch (e) {
     console.warn("기록과 닮은 추천을 만들지 못했어요:", e instanceof Error ? e.message : e);
     await writeSimilar(db, userId, { similar_fail_at: Date.now() }).catch(() => {});
   } finally {
     running.delete(userId);
   }
+}
+
+/**
+ * 'AI로 다시 추천' (D108): 지금 보이는 곳(과 바로 전 목록)을 빼고 같은 후보 안에서 AI 가 다시 고른다.
+ * 임베딩은 후보를 다시 모으려고 한 번(싸다), AI 한 번. 하루 REROLL_LIMIT 번.
+ */
+export async function rerollSimilar(db: Db, userId: string, texts: ProjectText[], kind: "major" | "job"): Promise<SimilarState> {
+  const cur = await readSimilar(db, userId);
+  if (!cur || cur.hash !== similarHash(texts)) throw new Error("추천을 아직 정리하고 있어요. 잠시 뒤에 다시 눌러 주세요.");
+  const used = rerollsUsed(cur);
+  if (used >= REROLL_LIMIT) throw new Error(`오늘은 AI 다시 추천을 ${REROLL_LIMIT}번 다 썼어요. 내일 다시 할 수 있어요.`);
+  const { vectors } = await embedTexts(texts.map((t) => t.text));
+  const cands = await candidates(db, kind, texts, vectors);
+  const shown = new Set(cur[kind].map((p) => p.code));
+  const before = new Set((cur.prev?.[kind] ?? []).map((p) => p.code));
+  // 지금 것과 바로 전 것을 빼고, 남는 후보가 너무 적으면 지금 것만 뺀다
+  let pool = cands.filter((c) => !shown.has(c.code) && !before.has(c.code));
+  if (pool.length < 5) pool = cands.filter((c) => !shown.has(c.code));
+  if (!pool.length) throw new Error("더 골라 볼 후보가 없어요. 기록이 늘면 새 후보가 생겨요.");
+  const picks = await choose(kind, texts, pool, 5);
+  if (!picks.length) throw new Error("이번에는 어울리는 곳을 더 찾지 못했어요. 지금 추천을 그대로 둘게요.");
+  const next: SimilarState = { ...cur, [kind]: picks, prev: { ...cur.prev, [kind]: cur[kind] }, rerolls: { day: kstDay(), n: used + 1 } };
+  await writeSimilar(db, userId, { similar: next });
+  return next;
+}
+
+/** 다시 추천 전 목록으로 (횟수는 돌려주지 않는다: AI 는 이미 불렀다) */
+export async function undoSimilar(db: Db, userId: string, kind: "major" | "job"): Promise<SimilarState> {
+  const cur = await readSimilar(db, userId);
+  const prev = cur?.prev?.[kind];
+  if (!cur || !prev?.length) throw new Error("돌아갈 이전 추천이 없어요.");
+  const next: SimilarState = { ...cur, [kind]: prev, prev: { ...cur.prev, [kind]: undefined } };
+  await writeSimilar(db, userId, { similar: next });
+  return next;
 }

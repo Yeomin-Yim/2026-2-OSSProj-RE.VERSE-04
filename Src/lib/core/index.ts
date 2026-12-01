@@ -12,6 +12,7 @@ export * from "./portfolio/templates.ts";
 export * from "./portfolio/draft.ts";
 export * from "./portfolio/refine.ts";
 export * from "./portfolio/structured.ts";
+export * from "./portfolio/star.ts";
 export * from "./recommend/lenses.ts";
 export * from "./projects/order.ts";
 export * from "./postings/public.ts";

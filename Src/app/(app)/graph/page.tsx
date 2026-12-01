@@ -11,7 +11,8 @@ import { StudentProvider } from "@/components/student/StudentData";
 import { requireUser } from "@/lib/server/auth";
 import { loadDictionary } from "@/lib/server/dictionary";
 import { loadExplore } from "@/lib/server/explore/explore";
-import { projectTexts, refreshSimilar, SIMILAR_RETRY_MS, similarFailedAt, similarHash, type SimilarState } from "@/lib/server/explore/similar";
+import { recommendTags, similarTextsOf } from "@/lib/server/explore/similarTexts";
+import { refreshSimilar, SIMILAR_RETRY_MS, similarFailedAt, similarHash, type SimilarState } from "@/lib/server/explore/similar";
 import { keywordCategories, tagInfoFor } from "@/lib/server/keywords/meta";
 import { axisOf, isAxisCode, isSubjectProject, regardTags, SELF_CHOSEN } from "@/lib/core/index.ts";
 import { latestRelations } from "@/lib/server/graph";
@@ -79,10 +80,9 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
   }
   // 교과 수업 묶음(국어·수학 …)은 추천 계산에서 뺀다. 교과만 있는 학생이면 그대로 쓴다 (판단기록 D12)
   const mineTags = toProjectTags(records).filter((p) => projects.some((q) => q.id === p.id));
-  const subject = new Set(projects.filter((p) => isSubjectProject(p.title)).map((p) => p.id));
-  const forRec = mineTags.some((p) => !subject.has(p.id)) ? mineTags.filter((p) => !subject.has(p.id)) : mineTags;
+  const forRec = recommendTags(projects, mineTags);
   // "기록과 닮은" 추천: 저장된 결과가 지금 기록과 같으면 그대로, 다르면 뒤에서 다시 계산 (판단기록 D35)
-  const simTexts = demo || backlog ? [] : projectTexts(projects.filter((p) => forRec.some((t) => t.id === p.id)), forRec);
+  const simTexts = demo || backlog ? [] : similarTextsOf(projects, forRec);
   const simSaved = (profile.data?.ui_state?.similar ?? null) as SimilarState | null;
   const simStale = simTexts.length > 0 && simSaved?.hash !== similarHash(simTexts);
   // 최근 15분 안에 실패했으면 다시 부르지 않는다 (자동 새로고침마다 AI 호출이 반복되지 않게)

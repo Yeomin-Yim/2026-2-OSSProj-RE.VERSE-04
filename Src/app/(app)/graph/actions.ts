@@ -8,6 +8,8 @@ import { requireUser, type Db } from "@/lib/server/auth";
 import * as notes from "@/lib/server/student/notes";
 import * as scraps from "@/lib/server/student/scraps";
 import * as todos from "@/lib/server/student/todos";
+import { rerollSimilar, similarMeta, undoSimilar } from "@/lib/server/explore/similar";
+import { currentSimilarTexts } from "@/lib/server/explore/similarTexts";
 
 export type Result<T = undefined> = { ok: boolean; message: string; data?: T };
 
@@ -81,4 +83,29 @@ export async function saveExplorePlace(place: { mode: string | null; path: strin
   const ui_state = { ...(data?.ui_state ?? {}), career: place };
   const { error } = await supabase.from("profiles").update({ ui_state }).eq("id", userId);
   return { ok: !error, message: error?.message ?? "" };
+}
+
+// ───────── '기록과 닮은' AI 다시 추천 · 이전 추천으로 (D108) ─────────
+
+export async function rerollSimilarAction(mode: "college" | "career"): Promise<Result<{ left: number }>> {
+  const { supabase, userId } = await requireUser();
+  try {
+    const texts = await currentSimilarTexts(supabase);
+    const next = await rerollSimilar(supabase, userId, texts, mode === "college" ? "major" : "job");
+    revalidatePath("/graph");
+    return { ok: true, message: "", data: { left: similarMeta(next).left } };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "다시 추천하지 못했어요." };
+  }
+}
+
+export async function undoSimilarAction(mode: "college" | "career"): Promise<Result> {
+  const { supabase, userId } = await requireUser();
+  try {
+    await undoSimilar(supabase, userId, mode === "college" ? "major" : "job");
+    revalidatePath("/graph");
+    return { ok: true, message: "" };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "되돌리지 못했어요." };
+  }
 }
