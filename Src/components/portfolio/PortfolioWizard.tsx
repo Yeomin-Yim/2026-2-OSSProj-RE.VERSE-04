@@ -37,6 +37,7 @@ import { emptyItems, LandscapeDocument } from "./LandscapeDocument";
 import { PrintPortal, waitForPrintAssets } from "./PrintPortal";
 import { PF_PLACE, basisOf, writePlace } from "./place";
 import { ResumeCard } from "./ResumeCard";
+import { ResultPanel } from "./ResultPanel";
 
 export type PickProject = ProjectRow & { checks: Record<CheckKey, boolean>; source: PortfolioSource; files: FileInfo[] };
 type Step = 1 | 2 | 3;
@@ -95,6 +96,8 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   const [order, setOrder] = useState<string[]>(known(initial.project_ids));
   const [selected, setSelected] = useState<string[]>(known(initial.project_ids));
   const [content, setContent] = useState<ContentMap>(start.content);
+  const contentRef = useRef(content);
+  useEffect(() => { contentRef.current = content; }, [content]);
   const [profile, setProfile] = useState<ProfileDraft | null>(initial.profile);
   const [alt, setAlt] = useState(initial.alt);
   const [built, setBuilt] = useState(!!initial.built_at && known(initial.project_ids).length > 0);
@@ -488,6 +491,21 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     putContent({ ...content, [pid]: { ...refill(simple, sources[pid], "detailed", { structured: r, prior: priorOf(c) }), _basis: basisOf(sources[pid]) } });
     toast("새 초안으로 바꿨어요 · 기록과 다른 곳이 없는지 확인해 주세요");
   }
+  /** 이 칸만 AI 로 다시 쓰기 (D111): 같은 근거 검증을 거친 초안에서 이 칸만 가져온다. 직접 고친 칸은 묻는다 */
+  const [secBusy, setSecBusy] = useState<string | null>(null);
+  async function aiSec(pid: string, sec: SectionDef) {
+    const c = content[pid];
+    if (c?._src?.[sec.key] === "edited" && (c?.[sec.key] ?? "").trim() && !window.confirm(`직접 고친 "${sec.label}"을(를) AI 글로 바꿀까요?`)) return;
+    setSecBusy(pid + ":" + sec.key);
+    const r = await aiDraft(pid);
+    setSecBusy(null);
+    if (typeof r === "string") { toast(`AI 가 쓰지 못했어요. 지금 글은 그대로예요 (${r})`); return; }
+    const latest = contentRef.current[pid];
+    const next = refill(latest, sources[pid], variant, { structured: r, keys: [sec.key], force: true, prior: variant === "detailed" ? priorOf(latest) : null });
+    if (!(next[sec.key] ?? "").trim()) { toast("기록에서 이 칸의 근거를 찾지 못해 그대로 두었어요. 프로젝트 기록을 보완하면 쓸 수 있어요."); return; }
+    putContent({ ...contentRef.current, [pid]: next });
+    toast(`"${sec.label}"을(를) 다시 썼어요 · 기록과 다른 곳이 없는지 확인해 주세요`);
+  }
   /** 항목 하나를 기록(개요·원문 발췌)으로 다시 채우기 */
   function refillSec(pid: string, sec: SectionDef) {
     const c = content[pid];
@@ -601,7 +619,12 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
           {origin ? <span className={"origin-badge quiet " + originClass(origin)} title={ORIGIN_HINT[origin]}>{ORIGIN_LABEL[origin]}</span>
             : v.trim() ? <span className="origin-badge quiet saved" title="이전에 저장한 글이에요.">저장된 글</span>
             : <span className="origin-badge need">비어 있음</span>}
-          <button className="icon-btn sec-refill" onClick={() => refillSec(pid, sec)} title="기록에서 이 칸을 다시 채우기" aria-label={`${sec.label} 기록에서 다시 채우기`}><Icon name="refresh" /></button>
+          {/* 이 칸만 AI 로 다시 쓰기 (D111). 전에는 기록 원문 발췌로 바꾸는 새로고침 아이콘이라 AI 글이 발췌로 바뀌어 헷갈렸다 */}
+          <button className={"sec-ai" + (secBusy === pid + ":" + sec.key ? " busy" : "")} disabled={!!secBusy || drafting} onClick={() => aiSec(pid, sec)}
+            title="이 칸만 기록을 근거로 AI 가 다시 써요" aria-label={`${sec.label} AI로 다시 쓰기`}>
+            {secBusy === pid + ":" + sec.key ? <><span className="spinner" />쓰는 중</> : <><Icon name="sparkle" />{v.trim() ? "AI로 다시 쓰기" : "AI로 쓰기"}</>}
+          </button>
+          {!v.trim() && <button className="sec-rec" onClick={() => refillSec(pid, sec)} title="기록 원문에서 이 칸에 맞는 문장을 옮겨 와요">기록 문장 넣기</button>}
         </h4>
         <div className="g">{sec.guide}</div>
         <div className="ta">
@@ -788,19 +811,9 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
             {prompts([["portfolio-project", [s]]], true)}
           </div>
           <div className="col-right"><div className="card panel">
-            {variant === "simple" && (
-              <>
-                <h2 style={{ margin: "0 0 4px", fontSize: 13 }}>핵심 증빙자료</h2>
-                {evidencePicker(cur, true)}
-              </>
-            )}
-            <h2 style={{ margin: variant === "simple" ? "16px 0 4px" : "0 0 4px", fontSize: 13 }}>참고할 기록</h2>
-            {s.records.length ? s.records.slice(0, 8).map((r) => (
-              <button key={r.id} className="ref-row" onClick={() => setViewRecord({ title: r.title, text: r.text })}>
-                <span className="ico"><Icon name="file" /></span>{r.title}<Icon name="chevR" />
-              </button>
-            )) : <div className="hint">참고할 기록이 없어요.</div>}
-            <Link className="btn sm block" href={`/projects/${cur}`} style={{ marginTop: 10 }}>프로젝트 관리에서 보기</Link>
+            <ResultPanel pid={cur} files={filesOf[cur] ?? []} chosen={content[cur]?.evidence ?? []} records={s.records}
+              onToggle={(fid) => { const ch = content[cur]?.evidence ?? []; setField(cur, { evidence: ch.includes(fid) ? ch.filter((x) => x !== fid) : [...ch, fid] }); }}
+              onView={(fid) => { const r = s.records.find((x) => x.id === fid); if (r) setViewRecord({ title: r.title, text: r.text }); }} />
           </div></div>
         </div>
       </>

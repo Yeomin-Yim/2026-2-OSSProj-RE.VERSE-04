@@ -2,7 +2,8 @@
 
 import { requireUser } from "@/lib/server/auth";
 import { savePortfolio as save, type PortfolioPatch } from "@/lib/server/student/portfolio";
-import { draftAltContent as draftAlt, draftProject as draft, refineText as refine } from "@/lib/server/student/portfolio-ai";
+import { draftAltContent as draftAlt, refineText as refine } from "@/lib/server/student/portfolio-ai";
+import { draftProject as draft } from "@/lib/server/student/portfolio-draft";
 import type { RefineMode } from "@/lib/core/index.ts";
 
 /** 포트폴리오 저장 (portfolios 표). 처음 저장이면 새 줄을 만들고 id 를 돌려준다. */

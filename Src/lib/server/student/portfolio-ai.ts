@@ -1,50 +1,12 @@
-// 포트폴리오 AI 초안: 현재 화면의 간단형 6개·상세형 10개 글 항목에 대응한다.
-// 두 형식을 한 호출에서 같은 기록 근거로 작성하고, 근거 없는 항목은 비운다.
-// AI 원본은 portfolios.draft 에, 학생이 고친 글은 content 에 저장된다 (content 저장은 화면이 한다).
+// 포트폴리오 AI 보조: 문장 다듬기 · 대체서식 활동내용.
+// 프로젝트 초안(간단형·상세형 칸)은 portfolio-draft.ts (D111).
 
-import { evidenceText, newTokens, STRUCTURED_DRAFT_PROMPT, STRUCTURED_DRAFT_SCHEMA, validateStructuredDraft, type RefineMode, type StructuredDraft } from "../../core/index.ts";
+import { evidenceText, newTokens, type RefineMode } from "../../core/index.ts";
 import { callJson } from "../openai.ts";
 import type { Db } from "../auth";
-import { getOverview, listRecords, OVERVIEW_KEYS, type RecordView } from "../projects/projects";
-
-export type ProjectAiDraft = StructuredDraft;
-
-/** 16칸 초안의 추론 강도. 출력이 3칸일 때보다 길어 "low" 로는 호출 하나가 12~17초 — 자동 초안을 기다리는 시간이라 측정 후 정한다 (D058) */
-const DRAFT_EFFORT = (process.env.PORTFOLIO_DRAFT_EFFORT as "none" | "low" | undefined) ?? "none";
+import { getOverview, listRecords, OVERVIEW_KEYS } from "../projects/projects";
 
 const OVERVIEW_LABEL: Record<string, string> = { role: "역할", activity: "활동", problem: "문제", process: "과정", result: "결과", reflection: "회고" };
-
-/** 초안을 만들어 portfolios.draft[projectId] 에 저장하고 돌려준다 */
-export async function draftProject(db: Db, portfolioId: string, projectId: string): Promise<ProjectAiDraft> {
-  const [records, overview, projectRow] = await Promise.all([listRecords(db, projectId), getOverview(db, projectId),
-    db.from("projects").select("title, topic").eq("id", projectId).single()]);
-  if (projectRow.error) throw new Error(projectRow.error.message);
-  const { text, known } = evidenceText(records);
-  if (!known.size) throw new Error("초안을 쓸 기록 문장이 없어요. 프로젝트에 자료를 먼저 추가해 주세요.");
-
-  const ov = OVERVIEW_KEYS.filter((k) => overview[k]).map((k) => `- ${OVERVIEW_LABEL[k]}: ${overview[k]}`).join("\n") || "(없음)";
-  const prompt = `${STRUCTURED_DRAFT_PROMPT}\n\n## 프로젝트 정보 (근거 문장 대신 사용하지 않음)\n제목: ${projectRow.data.title}\n주제: ${projectRow.data.topic ?? ""}\n\n## 개요 (참고)\n${ov}\n\n## 기록\n${text}`;
-  const evidence = new Map<string, string>(records.flatMap((r: RecordView) => r.sentences)
-    .filter((s: RecordView["sentences"][number]) => known.has(s.sid))
-    .map((s: RecordView["sentences"][number]) => [s.sid, s.text]));
-  const titles = [projectRow.data.title, projectRow.data.topic ?? "", ...records.map((r) => r.title)].join("\n");
-
-  const ask = async () => {
-    const { json, usage } = await callJson<ProjectAiDraft>("portfolio_draft", STRUCTURED_DRAFT_SCHEMA, [{ type: "input_text", text: prompt }], DRAFT_EFFORT);
-    console.info("포트폴리오 초안 사용량:", usage);
-    return validateStructuredDraft(json, evidence, titles);
-  };
-  let { draft: fields, problems } = await ask();
-  // 근거 ID 를 통째로 빼먹은 응답(근거 없음 4칸 이상)은 한 번 더 받는다: 그대로 두면 칸이 거의 다 빈다 (D058, 측정 3회 중 1회)
-  if (problems.filter((p) => p.includes(": 근거 없음 →")).length >= 4) {
-    console.warn("포트폴리오 초안: 근거 ID 가 빠진 응답이라 다시 받음", problems);
-    ({ draft: fields, problems } = await ask());
-  }
-  if (problems.length) console.warn("포트폴리오 초안 바로잡음:", problems);
-
-  await saveDraft(db, portfolioId, projectId, fields);
-  return fields;
-}
 
 // ───── 문장 다듬기 (wireframe 3-3): 학생이 쓴 글의 표현만 바꾼다. 기록은 보내지 않는다 (새 내용을 보탤 재료를 주지 않기 위해, D004)
 const REFINE_RULE: Record<RefineMode, string> = {
@@ -84,22 +46,6 @@ ${src}`,
  * draft JSON 에 이 프로젝트 초안만 넣는다. 여러 프로젝트 초안을 동시에 만들 때 서로 덮어쓰지 않게,
  * 읽은 updated_at 이 그대로일 때만 쓰고 아니면 다시 읽어 합친다 (최대 5번, D058: 순차 호출 대신 병렬 유지)
  */
-async function saveDraft(db: Db, portfolioId: string, projectId: string, fields: ProjectAiDraft) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const { data, error } = await db.from("portfolios").select("draft, updated_at").eq("id", portfolioId).single();
-    if (error) throw new Error(error.message);
-    const { data: saved, error: saveError } = await db
-      .from("portfolios")
-      .update({ draft: { ...(data.draft ?? {}), [projectId]: fields }, updated_at: new Date().toISOString() })
-      .eq("id", portfolioId)
-      .eq("updated_at", data.updated_at)
-      .select("id");
-    if (saveError) throw new Error(saveError.message);
-    if (saved?.length) return;
-    await new Promise((r) => setTimeout(r, 50 + Math.random() * 150));
-  }
-  throw new Error("초안을 저장하지 못했어요 (동시에 저장하는 작업이 많아요). 다시 시도해 주세요.");
-}
 
 // ───── 학교생활기록부 대체서식 활동내용 (D110) ─────
 //   목록표 한 행의 ③ 활동내용: 기록 문장에 있는 사실만, 기관명 없이, 글자 수 안의 개조식. 저장은 화면이(alt.rows) 한다.
