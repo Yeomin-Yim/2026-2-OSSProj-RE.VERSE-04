@@ -1910,7 +1910,7 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .lg-linkerr-btn:hover{background:rgba(254,212,82,.12)}
 
 /* D125 회원 탈퇴(임시): 사이드바 맨 아래, 잘 안 보이게. 휴대폰(아래 탭 바)에서는 숨김 */
-.leave-link{margin-top:auto;align-self:flex-start;padding:2px 8px;border:0;background:none;font:inherit;font-size:10px;color:var(--hint);opacity:.45;cursor:pointer}
+.leave-link{margin-top:auto;align-self:flex-end;padding:2px 8px;border:0;background:none;font:inherit;font-size:10px;color:var(--hint);opacity:.45;cursor:pointer}
 .leave-link:hover{opacity:.9;text-decoration:underline}
 .leave-ask{margin-top:auto;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:11px;color:var(--sub);background:#fff}
 .leave-ask p{margin:0 0 8px;line-height:1.5}
@@ -1919,3 +1919,5 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .leave-ask button.danger{border-color:#E5484D;background:#E5484D;color:#fff}
 .leave-ask button:disabled{opacity:.6;cursor:default}
 @media (max-width:768px){.leave-link,.leave-ask{display:none}}
+
+.leave-err{color:#C62828;font-weight:600}

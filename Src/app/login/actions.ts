@@ -120,13 +120,20 @@ export async function resendSignupMail() {
 }
 
 /** 회원 탈퇴 (D125, 임시). DB 함수 delete_my_account (supabase/migrations/0016) 가 본인 계정과 모든 데이터를 지운다 */
-export async function deleteAccount() {
+export async function deleteAccount(_prev?: string | null): Promise<string | null> {
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return "로그인 정보가 없어요. 새로고침한 뒤 다시 눌러 주세요.";
   const { error } = await supabase.rpc("delete_my_account");
   if (error) {
-    console.error("회원 탈퇴 실패:", error.message);
-    redirect("/projects?error=" + encodeURIComponent("탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요."));
+    // 실패 이유를 화면에 그대로 보여 준다 (임시 기능이라 원인 확인이 먼저)
+    console.error("회원 탈퇴 실패:", error.code, error.message);
+    if (/schema cache|does not exist|PGRST202/i.test(`${error.code} ${error.message}`)) return "DB에 탈퇴 함수가 아직 없어요. SQL Editor 에서 0016_delete_account.sql 을 실행해 주세요.";
+    return `탈퇴하지 못했어요: ${error.message}`;
   }
+  // 정말 지워졌는지 한 번 더 확인
+  const { data: still } = await supabase.from("profiles").select("id").eq("id", user.id).maybeSingle();
+  if (still) return "계정이 아직 남아 있어요. 0016_delete_account.sql 을 다시 실행해 주세요.";
   await supabase.auth.signOut().catch(() => undefined);
   (await cookies()).delete(REMEMBER_COOKIE);
   redirect("/login?notice=" + encodeURIComponent("탈퇴했어요. 같은 이메일로 다시 가입할 수 있어요."));
