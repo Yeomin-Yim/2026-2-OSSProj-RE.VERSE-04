@@ -1887,3 +1887,19 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 /* 한 줄 칸: 글자 수가 글 위에 겹치지 않게 오른쪽을 비워 둔다 (D117) */
 .sec .ta input{padding-right:56px}
 .sec .ta input+.cnt{bottom:50%;transform:translateY(50%)}
+
+/* ───────── 모바일 정리 (D120) ─────────
+   - 위 로고 줄 높이(43px)와 검색 줄이 붙는 위치(52px)가 달라 그 사이로 뒤 화면이 비쳤다 → 로고 줄을 52px 로 고정
+   - 한 줄짜리 격자가 '1fr'(=가장 긴 내용 폭)이라 카드가 화면보다 넓어져 잘렸다 → minmax(0,1fr) + 자식 min-width:0 */
+@media (max-width:768px){
+  .sidebar{height:52px;min-height:52px;box-sizing:border-box}
+  .proj-grid,.draft-grid,.type-grid,.row2,.variant-grid,.choice-grid,.resume-grid,.info-grid{grid-template-columns:minmax(0,1fr)!important}
+  .proj-grid>*,.draft-grid>*,.workspace>*,.page>*{min-width:0}
+  .card,.panel{max-width:100%}
+  .page{overflow-x:clip}
+}
+@media (max-width:768px){
+  .ast-fab{width:48px;height:48px;right:12px;box-shadow:0 8px 20px -8px rgba(29,59,239,.55),0 0 0 3px rgba(255,255,255,.9)}
+  .ast-fab .mascot{transform:scale(.82)}
+  .ast-fab-tag{font-size:8.5px;padding:1px 5px;top:-5px;right:-4px}
+}
