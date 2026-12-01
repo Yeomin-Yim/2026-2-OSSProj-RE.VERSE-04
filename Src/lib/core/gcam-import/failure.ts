@@ -7,6 +7,10 @@ export interface ImportFailure {
   /** PDF가 서버에 없다: 다시 시도해도 소용없고 파일을 다시 올려야 한다 */
   missing: boolean;
   at: string;
+  /** 실제 오류 문장 (개발자 확인용 · 화면에는 안 보여 준다). Vercel 로그는 금방 사라져서 DB에 남긴다 */
+  detail?: string;
+  /** 이 실행에서 겪은 오류들 (재시도로 넘긴 것 포함, 최근 5개) */
+  log?: string[];
 }
 
 /** 한 번의 백그라운드 실행 안에서, 오류가 나면 이만큼 기다렸다 다시 해 본다. 다 쓰면 실패로 표시 */

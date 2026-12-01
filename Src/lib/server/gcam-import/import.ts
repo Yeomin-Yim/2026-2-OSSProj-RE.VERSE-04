@@ -81,7 +81,7 @@ export async function activeImport(db: Db): Promise<ImportBrief | null> {
     .limit(1)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  const b = (data as ImportBrief | null) ?? null;
+  const b = data ? toBrief(data as ImportBrief) : null;
   // 저장까지 끝났고 학생이 결과를 봤거나 되돌렸으면 더 보여 줄 것이 없다
   if (b?.status === "saved" && (!b.result || b.result.seen || b.result.undone)) return null;
   return b;
@@ -91,7 +91,14 @@ export async function getBrief(db: Db, id: string): Promise<ImportBrief> {
   const { data, error } = await db.from("imports").select(BRIEF_COLUMNS).eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error(IMPORT_GONE_MESSAGE); // 지웠거나 다른 계정의 것 (D133)
-  return data as ImportBrief;
+  return toBrief(data as ImportBrief);
+}
+
+/** 화면으로 보내기 전에 실패의 실제 오류 문장(detail·log)은 뺀다: 조직 ID 같은 내부 정보가 섞일 수 있다. DB에만 남긴다 */
+function toBrief(b: ImportBrief): ImportBrief {
+  if (!b.failure) return b;
+  const { message, missing, at } = b.failure;
+  return { ...b, failure: { message, missing, at } };
 }
 
 /** 내 다른 가져오기 중 읽다가 멈춘 것 (진행 칩은 하나만 보므로, 확인할 때 함께 깨운다 · D133) */
@@ -110,10 +117,10 @@ export async function staleImportIds(db: Db, exceptId: string): Promise<string[]
 }
 
 /** 실패로 표시한다. 읽는 동안 draft 에는 hints 만 있으니 함께 둔다 */
-async function markFailed(db: Db, id: string, missing: boolean) {
+async function markFailed(db: Db, id: string, missing: boolean, detail: string, log: string[]) {
   const { data } = await db.from("imports").select("draft").eq("id", id).eq("status", "reading").maybeSingle();
   if (!data) return;
-  const failure: ImportFailure = { message: importFailureMessage(missing), missing, at: new Date().toISOString() };
+  const failure: ImportFailure = { message: importFailureMessage(missing), missing, at: new Date().toISOString(), detail: detail.slice(0, 500), log: log.slice(-5) };
   await db.from("imports").update({ draft: { ...((data.draft as object | null) ?? {}), failure } }).eq("id", id).eq("status", "reading");
 }
 
@@ -149,6 +156,7 @@ export async function checkImportFile(db: Db, id: string) {
 export async function runImport(db: Db, id: string, budgetMs = RUN_BUDGET_MS) {
   const until = Date.now() + budgetMs;
   let pdf: Uint8Array | undefined;
+  const errors: string[] = [];
   for (let fails = 0; ; ) {
     try {
       if (!pdf) {
@@ -162,13 +170,18 @@ export async function runImport(db: Db, id: string, budgetMs = RUN_BUDGET_MS) {
       if (v.status === "ready" && v.draft?.auto) { await autoSave(db, id); return "saved"; }
       if (v.status !== "reading") return v.status;
       // 남은 시간이 한 단계(읽기 ≈ 25초, 묶기 ≈ 50초)보다 적으면 다음 kick 에 넘긴다
-      if (until - Date.now() < 70_000) return "reading";
+      if (until - Date.now() < 70_000) {
+        console.warn("거캠 가져오기 시간 예산 소진, 다음 진행 확인 때 이어서:", id, `${v.pages_done}/${v.page_count}쪽`);
+        return "reading";
+      }
     } catch (e) {
       console.error("거캠 가져오기 백그라운드 오류:", id, e);
       const missing = e instanceof MissingPdfError;
+      const detail = e instanceof Error ? e.message : String(e);
+      errors.push(`${new Date().toISOString()} ${detail}`.slice(0, 300));
       const wait = IMPORT_RETRY_DELAYS_MS[fails++];
       if (missing || wait === undefined || until - Date.now() < wait + 70_000) {
-        await markFailed(db, id, missing).catch(() => undefined);
+        await markFailed(db, id, missing, detail, errors).catch(() => undefined);
         return "failed";
       }
       await new Promise((r) => setTimeout(r, wait));
