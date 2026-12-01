@@ -17,7 +17,6 @@ export function ClearProjects() {
   const run = () => start(async () => {
     const r = await clearMyProjects();
     if (!r.ok) { setMsg(r.message); return; }
-    try { sessionStorage.removeItem("reverse.gcam-import-batch-v1"); } catch { /* no-op */ }
     announceImport(null);
     setAsk(false);
     setMsg(r.message);

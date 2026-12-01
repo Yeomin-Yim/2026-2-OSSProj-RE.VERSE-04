@@ -6,6 +6,8 @@
 
 | ID | 작업 | GOAL 항목 | 상태 |
 |---|---|---|---|
+| T97 | **다시 시험**: 회고록 대량 업로드·여러 명 동시 사용 (배포 사이트, 서로 다른 회고록 4~6개, 창 닫고 칩 확인 → SQL `draft->'failure'` 확인). 2026-12-01 1차는 5개 모두 성공 (D132~D137) | ① | 대기 (사람이 정할 때) |
+| T98 | **용량·한도 검토**: 무료 요금제(Vercel Hobby · Supabase Free)에서 거꾸로캠퍼스 전교생이 쓴다고 가정 — DB·Storage 용량(회고록 PDF·사진 누적), 파일당 50MB 한도, OpenAI 비용·동시 요청, 사진이 많고 큰 PDF(이미지만 있는 쪽·쪽당 용량) 처리 방법 | 운영 | 대기 (생각해 볼 과제) |
 | T99 | **실험 끝나면 꼭 제거**: 테스트용 '프로젝트 전체 비우기'(D136). `Src/components/shell/Sidebar.tsx`의 `<ClearProjects />` 한 줄 삭제 (원하면 `ClearProjects.tsx`·`clearMyProjects`·`clearAllProjects`·`.clear-link` CSS도) | 임시 | 대기 (사람이 실험 종료를 알리면) |
 | T00 | 기능 대조표 작성: 발표·프로토타입의 기능 하나하나 ↔ 현재 코드(파일·함수) ↔ 상태. `autodev/PARITY.md` | 전체 | 진행 (첫 판 #001, 🟡미확인 항목을 화면으로 확인해 갱신) |
 | T01 | 화면별 외형 차이 목록 (스크린샷 비교 환경 구성 포함: dev 서버 + Playwright) `autodev/UI_GAP.md` | B 전체 | 대기 |

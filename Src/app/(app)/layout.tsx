@@ -6,7 +6,7 @@ import { Topbar } from "@/components/shell/Topbar";
 import { ToastProvider } from "@/components/ui/Toast";
 import { getDisplayName, requireUser } from "@/lib/server/auth";
 import { listProjects } from "@/lib/server/projects";
-import { activeImport } from "@/lib/server/gcam-import/import";
+import { activeImports } from "@/lib/server/gcam-import/import";
 import { ImportChip } from "@/components/gcam-import/ImportChip";
 import { AssistantDock } from "@/components/assistant/AssistantDock";
 
@@ -15,7 +15,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { supabase } = await requireUser();
   const [userName, projects, cookieStore, importing] = await Promise.all([
     getDisplayName(), listProjects(supabase), cookies(),
-    activeImport(supabase).catch(() => null), // 못 읽어도 화면은 그린다
+    activeImports(supabase).catch(() => []), // 못 읽어도 화면은 그린다 (D137: 안 본 회고록 전부)
   ]);
   const introSeen = cookieStore.get(INTRO_COOKIE)?.value === "1";
 

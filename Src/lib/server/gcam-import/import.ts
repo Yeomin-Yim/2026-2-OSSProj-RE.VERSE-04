@@ -69,6 +69,22 @@ export async function startImport(db: Db, userId: string, fileName: string) {
   return { id, path, token: data.token, uploadUrl: data.signedUrl };
 }
 
+/** 아직 결과를 안 본 내 가져오기 전부 (D137): 칩·창이 여러 회고록을 한꺼번에 보여 준다. 오래된 것부터 */
+export async function activeImports(db: Db): Promise<ImportBrief[]> {
+  const since = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
+  const { data, error } = await db
+    .from("imports")
+    .select(BRIEF_COLUMNS)
+    .in("status", ["reading", "ready", "saving", "saved"])
+    .gte("created_at", since)
+    .order("created_at", { ascending: true })
+    .limit(20);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as ImportBrief[])
+    .filter((b) => !(b.status === "saved" && (!b.result || b.result.seen || b.result.undone)))
+    .map(toBrief);
+}
+
 /** 내 가져오기 중 아직 저장하지 않은 가장 최근 한 건 (진행 칩 · 이어서 열기). 7일이 지난 것은 잊는다 */
 export async function activeImport(db: Db): Promise<ImportBrief | null> {
   const since = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
@@ -509,6 +525,13 @@ export async function answerAsk(db: Db, id: string, recordId: string, projectId:
   }
   if (projectId !== ask.current) await moveRecord(db, recordId, projectId);
   await writeResult(db, id, draft, { ...result, asks: result.asks.map((a) => (a.record_id === recordId ? { ...a, current: projectId, answered: true } : a)) });
+}
+
+/** 아직 정하지 않은 노트를 지금 놓인 곳 그대로 확정 (D137 '이대로 진행하기') */
+export async function acceptAsks(db: Db, id: string) {
+  const { draft, result } = await readResult(db, id);
+  if (!result.asks.some((a) => !a.answered)) return;
+  await writeResult(db, id, draft, { ...result, asks: result.asks.map((a) => ({ ...a, answered: true })) });
 }
 
 /** 결과를 봤다 (칩을 내린다) */

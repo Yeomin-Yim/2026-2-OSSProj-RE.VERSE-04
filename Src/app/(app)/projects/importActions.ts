@@ -53,27 +53,48 @@ async function runAndRefresh(supabase: Awaited<ReturnType<typeof requireUser>>["
   if (status === "saved") await afterRecordsChanged(supabase, userId);
 }
 
-/** 진행 칩이 부른다: 지금 상태를 알려 주고, 일꾼이 멈춰 있으면(2분 넘게 진행 없음) 다시 돌린다 (D038) */
+/** 멈춘 일꾼을 다시 돌린다 (D038): 읽다가 멈춤 · 다 읽고 자동 저장 전에 멈춤(새 초안만) · 저장하다 멈춤(5분). 실패 표시(D133)는 제외 */
+async function kickIfStuck(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, v: gcam.ImportBrief) {
+  const quiet = Date.now() - new Date(v.updated_at).getTime();
+  const stuck = gcam.isStale(v) || (!v.failure && v.status === "ready" && v.auto === true && quiet > 30_000) || (v.status === "saving" && quiet > 5 * 60_000);
+  if (!stuck) return;
+  // 다시 돌리기 전에 updated_at 을 지금으로: 몇 초 뒤 오는 다음 확인이 일꾼을 또 만들지 않게
+  await supabase.from("imports").update({ status: v.status }).eq("id", v.id).eq("status", v.status);
+  after(() => runAndRefresh(supabase, userId, v.id));
+}
+
+/** 창이 부른다: 이 가져오기의 지금 상태. 멈춰 있으면 다시 돌리고, 함께 올린 다른 회고록이 멈춰 있어도 깨운다 (D133) */
 export async function pollImport(id: string) {
   const { supabase, userId } = await requireUser();
   const r = await attempt(async () => ({ import: await gcam.getBrief(supabase, id) }));
   if (!r.ok) return r;
-  const v = r.import;
-  const quiet = Date.now() - new Date(v.updated_at).getTime();
-  // 읽다가 멈춤 · 다 읽고 자동 저장 전에 멈춤(새 초안만) · 저장하다 멈춤(5분) → 그 자리에서 다시 돌린다
-  const stuck = gcam.isStale(v) || (v.status === "ready" && v.auto === true && quiet > 30_000) || (v.status === "saving" && quiet > 5 * 60_000);
-  // 칩은 가장 최근 하나만 확인한다: 함께 올린 다른 회고록이 멈춰 있으면 같이 깨운다 (D133)
+  await kickIfStuck(supabase, userId, r.import);
   const others = await gcam.staleImportIds(supabase, id).catch(() => [] as string[]);
   for (const other of others) {
     await supabase.from("imports").update({ status: "reading" }).eq("id", other).eq("status", "reading");
     after(() => runAndRefresh(supabase, userId, other));
   }
-  if (stuck) {
-    // 다시 돌리기 전에 updated_at 을 지금으로: 4초마다 오는 다음 확인이 일꾼을 또 만들지 않게
-    await supabase.from("imports").update({ status: v.status }).eq("id", id).eq("status", v.status);
-    after(() => runAndRefresh(supabase, userId, id));
-  }
   return r;
+}
+
+/** 진행 칩이 부른다 (D137): 아직 결과를 안 본 회고록 전부의 상태. 멈춘 것은 다시 돌린다 */
+export async function pollImports() {
+  const { supabase, userId } = await requireUser();
+  const r = await attempt(async () => ({ imports: await gcam.activeImports(supabase) }));
+  if (r.ok) for (const v of r.imports) await kickIfStuck(supabase, userId, v);
+  return r;
+}
+
+/** 창을 열 때: 아직 결과를 안 본 회고록 전부 (깨우지 않고 읽기만) */
+export async function getActiveImports() {
+  const { supabase } = await requireUser();
+  return attempt(async () => ({ imports: await gcam.activeImports(supabase) }));
+}
+
+/** '이대로 진행하기' (D137): 아직 정하지 않은 노트를 지금 놓인 곳 그대로 확정 */
+export async function acceptImportAsks(id: string) {
+  const { supabase } = await requireUser();
+  return attempt(async () => { await gcam.acceptAsks(supabase, id); return { import: await gcam.getBrief(supabase, id) }; });
 }
 
 /** 실패로 멈춘 가져오기를 학생이 다시 시도 (D133): 실패 표시를 지우고 일꾼을 다시 돌린다 */
