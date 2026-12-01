@@ -1334,3 +1334,7 @@
 - 사이드바 맨 아래 아주 작은 '회원 탈퇴' → 한 번 더 확인 → 탈퇴. 휴대폰에서는 숨김
 - 관리자 키를 쓰지 않으려고 DB 함수 delete_my_account()(security definer, authenticated 만 실행, 본인 auth.uid() 만 삭제). 모든 표가 owner_id on delete cascade 라 데이터도 함께 지워짐. 업로드 파일(Storage)은 남을 수 있음
 - 사람 작업: Supabase SQL Editor 에서 supabase/migrations/0016_delete_account.sql 실행
+
+## D126. 시연 대비: 메일 확인 끔 · 임시 탈퇴 버튼 내림 (2026-12-01 · 사람 결정)
+- Supabase 대시보드에서 Confirm email 끔 → 가입 즉시 로그인(코드는 이미 지원, 사람이 확인함)
+- 사이드바 '회원 탈퇴' 링크 제거. 탈퇴 동작(deleteAccount · LeaveAccount.tsx · DB 함수 0016)은 남겨 두고, 나중에 계정 설정의 정식 기능으로 다시 붙인다

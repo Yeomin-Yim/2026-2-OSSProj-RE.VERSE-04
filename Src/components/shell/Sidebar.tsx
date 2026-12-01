@@ -3,7 +3,6 @@
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon, Logo, type IconName } from "@/components/ui/Icon";
-import { LeaveAccount } from "./LeaveAccount";
 
 // short: 휴대폰 아래 탭 바에서 쓰는 짧은 이름 (D046)
 const NAV: { href: string; icon: IconName; label: string; short: string }[] = [
@@ -29,7 +28,6 @@ export function Sidebar() {
           </Link>
         ))}
       </nav>
-      <LeaveAccount />
     </aside>
   );
 }
