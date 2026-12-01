@@ -1575,7 +1575,7 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .lm .graph-toolbar.has-lens .lens-pick{order:3}
 
 /* ───────── 포트폴리오: 이어서 할 초안 카드 · 편집 화면 안내 (D107) ───────── */
-.resume{display:grid;place-items:center;padding:40px 0 64px}
+.pf-resume{display:grid;place-items:center;padding:40px 0 64px}
 .resume-card{position:relative;display:grid;grid-template-columns:232px 1fr;gap:40px;align-items:center;width:min(760px,100%);padding:40px 44px 36px 40px;border:1px solid var(--line);border-radius:24px;background:
   radial-gradient(120% 90% at 0% 0%,#EEF4FD 0,rgba(238,244,253,0) 55%),#fff;box-shadow:0 1px 2px rgba(27,42,74,.04),0 24px 60px -28px rgba(27,42,74,.28);animation:resume-in .5s cubic-bezier(.2,.8,.2,1) both}
 @keyframes resume-in{from{opacity:0;transform:translateY(10px)}}
@@ -1621,7 +1621,7 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .resume-when{margin:22px 0 0;font-size:12px;color:var(--hint)}
 .resume-when b{color:var(--sub);font-weight:700}
 @media (max-width:720px){
-  .resume{padding:16px 0 40px}
+  .pf-resume{padding:16px 0 40px}
   .resume-card{grid-template-columns:1fr;gap:8px;padding:28px 22px 24px}
   .resume-art{height:150px;width:200px;margin:0 auto}
   .resume-body h1{font-size:20px}
@@ -1783,3 +1783,5 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .cmp-head{position:sticky;top:0;z-index:2;background:var(--bg);font-weight:700;color:var(--sub);font-size:12px}
 .cmp-split{border-top:2px solid #C9D9F3}
 .cmp-facts pre{font-size:11px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;max-height:400px}
+.sec-h .sec-ai.plain{color:var(--sub);border-color:var(--line);background:#fff}
+.sec-h .sec-ai.plain:hover{color:var(--navy);border-color:#B9C8E0}

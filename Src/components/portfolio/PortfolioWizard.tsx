@@ -582,7 +582,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
             <div key={k} className="sec">
               <h4 className="sec-h">{label}
                 {k === "skills" && <span className="origin-badge record">기록 키워드에서 가져옴</span>}
-                {(k === "motivation" || k === "aspiration") && <button className="btn ghost sec-refill" onClick={() => fillProfile(k)}>기록에서 채우기</button>}
+                {(k === "motivation" || k === "aspiration") && <button className="sec-ai plain" onClick={() => fillProfile(k)}>기록에서 채우기</button>}
               </h4>
               {guide && <div className="g">{guide}</div>}
               <div className="ta">

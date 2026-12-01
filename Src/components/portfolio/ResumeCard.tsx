@@ -25,7 +25,7 @@ export function ResumeCard({ template, variant, titles, updatedAt, gone, stalled
   const shown = titles.slice(0, 3), more = titles.length - shown.length;
 
   return (
-    <section className="resume" aria-labelledby="resume-title">
+    <section className="pf-resume" aria-labelledby="resume-title">
       <div className="resume-card">
         <div className="resume-art" aria-hidden="true">
           <div className="rs-sheet s3" />
