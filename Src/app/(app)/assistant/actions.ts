@@ -13,12 +13,12 @@ export async function assistantQuota() {
   return { left: q.left, convs: q.convs, turnsLeft: q.turnsLeft };
 }
 
-export async function assistantChat(convId: string, history: ChatMsg[], page: { path: string; projectId?: string | null; variant?: "simple" | "detailed" | null }):
+export async function assistantChat(convId: string, history: ChatMsg[], page: { path: string; projectId?: string | null; variant?: "simple" | "detailed" | null; template?: "portfolio" | "altform" | null }):
   Promise<{ ok: true; reply: string; actions: AssistAction[]; left: number; turnsLeft: number } | { ok: false; message: string }> {
   const { supabase, userId } = await requireUser();
   try {
     const clean = history.slice(-20).map((m) => ({ role: m.role === "assistant" ? "assistant" as const : "user" as const, text: String(m.text ?? "").slice(0, 2000) }));
-    return { ok: true, ...(await chat(supabase, userId, String(convId).slice(0, 64), clean, { path: String(page.path ?? "/").slice(0, 120), projectId: page.projectId ?? null, variant: page.variant === "detailed" ? "detailed" : page.variant === "simple" ? "simple" : null })) };
+    return { ok: true, ...(await chat(supabase, userId, String(convId).slice(0, 64), clean, { path: String(page.path ?? "/").slice(0, 120), projectId: page.projectId ?? null, variant: page.variant === "detailed" ? "detailed" : page.variant === "simple" ? "simple" : null, template: page.template === "altform" ? "altform" : page.template === "portfolio" ? "portfolio" : null })) };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "답을 받지 못했어요." };
   }

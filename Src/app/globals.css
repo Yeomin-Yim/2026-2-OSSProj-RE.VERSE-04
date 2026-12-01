@@ -1861,3 +1861,10 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .af-chk input{width:15px;height:15px;accent-color:var(--primary)}
 .af-edu .af-date-in{width:100%;max-width:170px;margin:0 auto;display:block;text-align:center}
 @media print{.af-warnline{border-left-color:#B42318}}
+/* 도우미 답 서식 (D115) */
+.ast-bubble p{margin:0}
+.ast-bubble p+p,.ast-bubble p+ul,.ast-bubble ul+p{margin-top:6px}
+.ast-bubble ul{margin:4px 0 0;padding-left:18px}
+.ast-bubble li{margin:2px 0}
+.ast-bubble b{color:var(--navy);font-weight:800}
+.ast-act-n{font-size:10.5px;color:var(--hint)}

@@ -184,16 +184,23 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   useEffect(() => {
     document.body.dataset.rcProject = cur !== PROFILE ? cur : "";
     document.body.dataset.rcVariant = variant;
-    return () => { delete document.body.dataset.rcProject; delete document.body.dataset.rcVariant; };
-  }, [cur, variant]);
+    document.body.dataset.rcTemplate = TEMPLATES[type].type === "altform" ? "altform" : "portfolio";
+    return () => { delete document.body.dataset.rcProject; delete document.body.dataset.rcVariant; delete document.body.dataset.rcTemplate; };
+  }, [cur, variant, type]);
   const applyRef = useRef<(pid: string, key: string, text: string) => boolean>(() => false);
+  const applyAltRef = useRef<(row: number, text: string) => boolean>(() => false);
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<{ pid: string; key: string; text: string }>).detail;
       if (applyRef.current(d.pid, d.key, d.text)) e.preventDefault();
     };
+    const onAlt = (e: Event) => {
+      const d = (e as CustomEvent<{ row: number; text: string }>).detail;
+      if (applyAltRef.current(d.row, d.text)) e.preventDefault();
+    };
     window.addEventListener("rc:assistant-section", on);
-    return () => window.removeEventListener("rc:assistant-section", on);
+    window.addEventListener("rc:assistant-alt", onAlt);
+    return () => { window.removeEventListener("rc:assistant-section", on); window.removeEventListener("rc:assistant-alt", onAlt); };
   }, []);
 
   /** 내용 바꾸기 + 저장 예약 */
@@ -507,6 +514,14 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     putContent({ ...content, [pid]: { ...refill(simple, sources[pid], "detailed", { structured: r, prior: priorOf(c) }), _basis: basisOf(sources[pid]) } });
     toast("새 초안으로 바꿨어요 · 기록과 다른 곳이 없는지 확인해 주세요");
   }
+  applyAltRef.current = (row, text) => {
+    if (TEMPLATES[type].type !== "altform") return false;
+    const rows = altRef.current.rows as AltRowX[];
+    if (!rows[row - 1]) return false;
+    setAltNext({ ...altRef.current, rows: rows.map((r, j) => (j === row - 1 ? { ...r, content: text, src: "edited" as const } : r)) as AltRow[] });
+    toast(`도우미가 제안한 활동내용을 ${row}행에 넣었어요 · 기관명이 없는지 확인해 주세요`);
+    return true;
+  };
   applyRef.current = (pid, key, text) => {
     if (!sources[pid] || !order.includes(pid)) return false;
     setCur(pid);

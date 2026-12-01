@@ -10,8 +10,9 @@ import { assistantChat, assistantCreateNote, assistantQuota } from "@/app/(app)/
 import { Icon } from "@/components/ui/Icon";
 import { Mascot } from "@/components/ui/Mascot";
 import type { AssistAction } from "@/lib/server/assistant/assistant";
+import { RichText } from "./RichText";
 
-type Msg = { role: "user" | "assistant"; text: string; actions?: (AssistAction & { state?: "done" | "skip" | "busy" })[] };
+type Msg = { role: "user" | "assistant"; text: string; actions?: (AssistAction & { state?: "done" | "skip" | "busy" })[]; typing?: boolean };
 const TURNS = 10;
 
 const SUGGEST: Record<string, string[]> = {
@@ -62,10 +63,11 @@ export function AssistantDock() {
     setMsgs(history); setInput(""); setBusy(true); setErr(null);
     const projectId = document.body.dataset.rcProject || null;
     const variant = document.body.dataset.rcVariant === "detailed" ? "detailed" : document.body.dataset.rcVariant === "simple" ? "simple" : null;
-    const r = await assistantChat(conv, history.map(({ role, text }) => ({ role, text })), { path, projectId, variant });
+    const template = document.body.dataset.rcTemplate === "altform" ? "altform" : document.body.dataset.rcTemplate === "portfolio" ? "portfolio" : null;
+    const r = await assistantChat(conv, history.map(({ role, text }) => ({ role, text })), { path, projectId, variant, template });
     setBusy(false);
     if (!r.ok) { setErr(r.message); setMsgs(history.slice(0, -1)); setInput(q); return; }
-    setMsgs([...history, { role: "assistant", text: r.reply, actions: r.actions }]);
+    setMsgs([...history, { role: "assistant", text: r.reply, actions: r.actions, typing: true }]);
     setLeft(r.left);
     setTurnsLeft(r.turnsLeft);
     if (!started) setUsedConvs((c) => [...c, conv]);
@@ -75,12 +77,18 @@ export function AssistantDock() {
   }
   async function apply(mi: number, ai: number, a: AssistAction) {
     if (a.kind === "go") { mark(mi, ai, "done"); router.push(a.href); return; }
+    if (a.kind === "alt") {
+      const ok = window.dispatchEvent(new CustomEvent("rc:assistant-alt", { detail: { row: a.row, text: a.text }, cancelable: true })) === false;
+      if (!ok) { setErr("대체서식 편집 화면에서만 활동내용을 바꿀 수 있어요."); return; }
+      mark(mi, ai, "done"); return;
+    }
     if (a.kind === "section") {
       // 포트폴리오 편집 화면이 받아서 그 칸에 넣는다 (저장도 화면이). 화면이 없으면 알린다
       const ok = window.dispatchEvent(new CustomEvent("rc:assistant-section", { detail: { pid: a.project_id, key: a.section, text: a.text }, cancelable: true })) === false;
       if (!ok) { setErr("포트폴리오 편집 화면에서만 칸을 바꿀 수 있어요."); return; }
       mark(mi, ai, "done"); return;
     }
+    if (a.kind !== "note") return;
     mark(mi, ai, "busy");
     const r = await assistantCreateNote(a.title, a.body, a.project_id);
     if (!r.ok) { mark(mi, ai, undefined as never); setErr(r.message); return; }
@@ -115,13 +123,18 @@ export function AssistantDock() {
             )}
             {msgs.map((m, i) => (
               <div key={i} className={"ast-msg " + m.role}>
-                <div className="ast-bubble">{m.text}</div>
-                {m.actions?.map((a, j) => (
+                <div className="ast-bubble">
+                  {m.role === "user" ? m.text
+                    : m.typing ? <Typewriter text={m.text} onDone={() => setMsgs((all) => all.map((x, k) => (k === i ? { ...x, typing: false } : x)))} onTick={() => list.current?.scrollTo({ top: list.current.scrollHeight })} />
+                    : <RichText text={m.text} />}
+                </div>
+                {!m.typing && m.actions?.map((a, j) => (
                   <div key={j} className={"ast-act" + (a.state === "done" ? " done" : a.state === "skip" ? " skip" : "")}>
                     <div className="ast-act-t">
-                      <span className="ast-act-k">{a.kind === "note" ? "진로탐색 노트" : a.kind === "section" ? "포트폴리오 칸" : "화면 이동"}</span>
+                      <span className="ast-act-k">{a.kind === "note" ? "진로탐색 노트" : a.kind === "section" ? "포트폴리오 칸" : a.kind === "alt" ? `대체서식 ${a.row}행 활동내용` : "화면 이동"}</span>
                       <b>{a.kind === "note" ? a.title : a.label}</b>
                       {a.kind !== "go" && <p>{a.kind === "note" ? a.body : a.text}</p>}
+                      {a.kind === "alt" && <small className="ast-act-n">{a.text.length} / 100자</small>}
                     </div>
                     {a.state === "done" ? <span className="ast-act-done"><Icon name="check" />적용했어요</span>
                       : a.state === "skip" ? <span className="ast-act-done">넘겼어요</span>
@@ -154,4 +167,24 @@ export function AssistantDock() {
       )}
     </>
   );
+}
+
+/** 답을 한 글자씩 (실제 채팅처럼). 다 나오면 굵게·목록이 적용된 글로 바뀐다 (D115) */
+function Typewriter({ text, onDone, onTick }: { text: string; onDone: () => void; onTick: () => void }) {
+  const [n, setN] = useState(0);
+  const done = useRef(onDone), tick = useRef(onTick);
+  useEffect(() => { done.current = onDone; tick.current = onTick; });
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) { done.current(); return; }
+    let i = 0, raf = 0, last = 0;
+    // 긴 답도 3초 안팎에 끝나게: 한 번에 나오는 글자 수를 길이에 맞춘다
+    const step = Math.max(1, Math.round(text.length / 110));
+    const loop = (t: number) => {
+      if (t - last > 22) { last = t; i = Math.min(text.length, i + step); setN(i); tick.current(); }
+      if (i < text.length) raf = requestAnimationFrame(loop); else done.current();
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [text]);
+  return <RichText text={text.slice(0, n)} />;
 }
