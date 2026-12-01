@@ -1884,3 +1884,6 @@ body.note-dragging .proj-list-head{justify-content:flex-start;gap:6px}
 .edit-head>div{min-width:0}
 .edit-redraft{flex:none;white-space:nowrap}
 @media (max-width:900px){.edit-head{flex-direction:column}}
+/* 한 줄 칸: 글자 수가 글 위에 겹치지 않게 오른쪽을 비워 둔다 (D117) */
+.sec .ta input{padding-right:56px}
+.sec .ta input+.cnt{bottom:50%;transform:translateY(50%)}

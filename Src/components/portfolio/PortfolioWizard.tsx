@@ -28,7 +28,7 @@ import {
 import type { ProjectRow } from "@/lib/server/projects";
 import type { Portfolio } from "@/lib/server/student/portfolio";
 import {
-  altContent, draftTexts, edit, editedCount, fillMissing, originClass, photoFiles, profileFromRecords, refill, sectionsFor, totalLength, withEvidenceDefaults,
+  altContent, draftTexts, edit, editedCount, fillMissing, originClass, photoFiles, profileFromRecords, refill, sectionsFor, withEvidenceDefaults,
   META, ORIGIN_HINT, ORIGIN_LABEL,
   type AiTexts, type ContentMap, type FileInfo, type ProjectContent, type SecKey, type SectionDef, type StructuredAiTexts, type Variant,
 } from "./compose";
@@ -759,7 +759,6 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     }
     const s = sources[cur], c = content[cur], pos = order.indexOf(cur);
     const secs = sectionsFor(variant), info = VARIANT_INFO[variant];
-    const len = totalLength(c, variant), empty = secs.filter((x) => !(c?.[x.key] ?? "").trim()).length;
     const pageNo = variant === "simple" ? `${pos + 2}쪽` : `${pos * 2 + 2}–${pos * 2 + 3}쪽`;
     return (
       <>
@@ -796,12 +795,6 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
                 <span><b>예전에 만든 초안이에요.</b> 지금 구성(상세형 목표·의사결정, 간단형 배운 점 등)으로 기록을 더 활용하려면 <b>전체 초안 다시 만들기</b>를 눌러 주세요. 직접 고친 항목은 그대로 둬요.</span>
               </div>
             )}
-            <div className="draft-tools">
-              <span className={"len-meter" + (len > info.target * 1.2 ? " over" : "")}>
-                {len > info.target * 1.2 ? `조금 길어요 · ${info.pages}에 맞추려면 ${Math.round((len - info.target) / 10) * 10}자쯤 줄여 보세요` : `${info.pages}에 알맞은 분량이에요`}
-                {empty ? ` · 비어 있는 칸 ${empty}개` : ""}
-              </span>
-            </div>
             {variant === "simple" && infoBlock(cur)}
             {secs.map((sec) => (
               <div key={sec.key}>
