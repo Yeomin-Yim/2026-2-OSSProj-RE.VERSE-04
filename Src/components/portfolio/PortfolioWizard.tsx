@@ -105,7 +105,8 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   const [step, setStepState] = useState<Step>(initialStep === 3 && !(initial.built_at && known(initial.project_ids).length) ? 2 : initialStep);
   const [cur, setCur] = useState<string>(() => {
     const ids = known(initial.project_ids);
-    return initialCur && (initialCur === PROFILE || ids.includes(initialCur)) ? initialCur : ids[0] ?? PROFILE;
+    // 처음 들어오면 'P 표지 · 나의 소개'부터 (D119: 프로젝트부터 열려 표지가 있는지 몰랐다). 방금 보던 곳이 있으면 그곳
+    return initialCur && (initialCur === PROFILE || ids.includes(initialCur)) ? initialCur : PROFILE;
   });
   const [welcome, setWelcome] = useState(welcomeAtStart);
   // 초안에 담았다가 지워진 프로젝트 수 (편집 화면 위 한 줄 안내, 닫을 수 있음)
@@ -184,12 +185,15 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   // 마스코트 채팅(D113): 지금 편집 중인 프로젝트를 알려 주고, 채팅에서 [적용]한 칸 글을 받아 넣는다
   useEffect(() => {
     document.body.dataset.rcProject = cur !== PROFILE ? cur : "";
+    // 도우미가 '지금 어느 문서를 쓰는지' 알게 (D119): profile = 표지·나의 소개, 그 밖엔 "01 프로젝트 이름"
+    document.body.dataset.rcDoc = cur === PROFILE ? "profile" : `${pad(order.indexOf(cur) + 1)} ${sources[cur]?.title ?? ""}`;
     document.body.dataset.rcVariant = variant;
     document.body.dataset.rcTemplate = TEMPLATES[type].type === "altform" ? "altform" : "portfolio";
-    return () => { delete document.body.dataset.rcProject; delete document.body.dataset.rcVariant; delete document.body.dataset.rcTemplate; };
-  }, [cur, variant, type]);
+    return () => { delete document.body.dataset.rcProject; delete document.body.dataset.rcVariant; delete document.body.dataset.rcTemplate; delete document.body.dataset.rcDoc; };
+  }, [cur, variant, type, order]); // eslint-disable-line react-hooks/exhaustive-deps
   const applyRef = useRef<(pid: string, key: string, text: string) => boolean>(() => false);
   const applyAltRef = useRef<(row: number, text: string) => boolean>(() => false);
+  const applyProfRef = useRef<(field: string, text: string) => boolean>(() => false);
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<{ pid: string; key: string; text: string }>).detail;
@@ -200,8 +204,13 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
       if (applyAltRef.current(d.row, d.text)) e.preventDefault();
     };
     window.addEventListener("rc:assistant-section", on);
+    const onProf = (e: Event) => {
+      const d = (e as CustomEvent<{ field: string; text: string }>).detail;
+      if (applyProfRef.current(d.field, d.text)) e.preventDefault();
+    };
     window.addEventListener("rc:assistant-alt", onAlt);
-    return () => { window.removeEventListener("rc:assistant-section", on); window.removeEventListener("rc:assistant-alt", onAlt); };
+    window.addEventListener("rc:assistant-profile", onProf);
+    return () => { window.removeEventListener("rc:assistant-section", on); window.removeEventListener("rc:assistant-alt", onAlt); window.removeEventListener("rc:assistant-profile", onProf); };
   }, []);
 
   /** 내용 바꾸기 + 저장 예약 */
@@ -322,7 +331,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     const nextAlt = { ...alt, rows: rows.slice(0, TEMPLATES["altform-dongguk-2027"].maxRows ?? 10) as AltRow[] };
     const nextProfile = profile ?? { ...emptyProfile(), skills: topTags(nextOrder.map((p) => sources[p])).join(", "), ...profileFromRecords(nextOrder.map((p) => sources[p]), nextContent, variant) };
     setOrder(nextOrder); setContent(nextContent); setAlt(nextAlt); setProfile(nextProfile); setBuilt(true);
-    setCur(nextOrder.includes(cur) ? cur : nextOrder[0]);
+    setCur(PROFILE);
     const aiTargets = isP ? fresh : [];
     queue({ template_id: type, project_ids: nextOrder, content: pack(nextContent, variant, aiTargets), alt: nextAlt, profile: nextProfile, built_at: new Date().toISOString() });
 
@@ -515,6 +524,15 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     putContent({ ...content, [pid]: { ...refill(simple, sources[pid], "detailed", { structured: r, prior: priorOf(c) }), _basis: basisOf(sources[pid]) } });
     toast("새 초안으로 바꿨어요 · 기록과 다른 곳이 없는지 확인해 주세요");
   }
+  applyProfRef.current = (field, text) => {
+    if (TEMPLATES[type].type !== "portfolio" || !["slogan", "skills", "motivation", "aspiration"].includes(field)) return false;
+    setCur(PROFILE);
+    if (welcome) setWelcome(false);
+    if (step !== 3) setStep(3);
+    setProf(field as keyof ProfileDraft, text);
+    toast("도우미가 제안한 글을 넣었어요 · 내 말로 다듬어 주세요");
+    return true;
+  };
   applyAltRef.current = (row, text) => {
     if (TEMPLATES[type].type !== "altform") return false;
     const rows = altRef.current.rows as AltRowX[];

@@ -64,7 +64,8 @@ export function AssistantDock() {
     const projectId = document.body.dataset.rcProject || null;
     const variant = document.body.dataset.rcVariant === "detailed" ? "detailed" : document.body.dataset.rcVariant === "simple" ? "simple" : null;
     const template = document.body.dataset.rcTemplate === "altform" ? "altform" : document.body.dataset.rcTemplate === "portfolio" ? "portfolio" : null;
-    const r = await assistantChat(conv, history.map(({ role, text }) => ({ role, text })), { path, projectId, variant, template });
+    const doc = document.body.dataset.rcDoc || null;
+    const r = await assistantChat(conv, history.map(({ role, text }) => ({ role, text })), { path, projectId, variant, template, doc });
     setBusy(false);
     if (!r.ok) { setErr(r.message); setMsgs(history.slice(0, -1)); setInput(q); return; }
     setMsgs([...history, { role: "assistant", text: r.reply, actions: r.actions, typing: true }]);
@@ -77,6 +78,11 @@ export function AssistantDock() {
   }
   async function apply(mi: number, ai: number, a: AssistAction) {
     if (a.kind === "go") { mark(mi, ai, "done"); router.push(a.href); return; }
+    if (a.kind === "profile") {
+      const ok = window.dispatchEvent(new CustomEvent("rc:assistant-profile", { detail: { field: a.field, text: a.text }, cancelable: true })) === false;
+      if (!ok) { setErr("포트폴리오 편집 화면에서만 표지·소개를 바꿀 수 있어요."); return; }
+      mark(mi, ai, "done"); return;
+    }
     if (a.kind === "alt") {
       const ok = window.dispatchEvent(new CustomEvent("rc:assistant-alt", { detail: { row: a.row, text: a.text }, cancelable: true })) === false;
       if (!ok) { setErr("대체서식 편집 화면에서만 활동내용을 바꿀 수 있어요."); return; }
@@ -131,7 +137,7 @@ export function AssistantDock() {
                 {!m.typing && m.actions?.map((a, j) => (
                   <div key={j} className={"ast-act" + (a.state === "done" ? " done" : a.state === "skip" ? " skip" : "")}>
                     <div className="ast-act-t">
-                      <span className="ast-act-k">{a.kind === "note" ? "진로탐색 노트" : a.kind === "section" ? "포트폴리오 칸" : a.kind === "alt" ? `대체서식 ${a.row}행 활동내용` : "화면 이동"}</span>
+                      <span className="ast-act-k">{a.kind === "note" ? "진로탐색 노트" : a.kind === "section" ? "포트폴리오 칸" : a.kind === "alt" ? `대체서식 ${a.row}행 활동내용` : a.kind === "profile" ? "표지 · 나의 소개" : "화면 이동"}</span>
                       <b>{a.kind === "note" ? a.title : a.label}</b>
                       {a.kind !== "go" && <p>{a.kind === "note" ? a.body : a.text}</p>}
                       {a.kind === "alt" && <small className="ast-act-n">{a.text.length} / 100자</small>}

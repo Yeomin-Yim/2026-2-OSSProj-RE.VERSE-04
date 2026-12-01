@@ -16,6 +16,8 @@ export type ChatMsg = { role: "user" | "assistant"; text: string };
 export type AssistAction =
   | { kind: "note"; label: string; title: string; body: string; project_id: string }
   | { kind: "section"; label: string; project_id: string; section: string; text: string }
+  /** 표지·나의 소개 칸 (D119) */
+  | { kind: "profile"; label: string; field: "slogan" | "skills" | "motivation" | "aspiration"; text: string }
   /** 대체서식 증빙자료 목록표 한 행의 ③ 활동내용 (row = 1부터) (D115) */
   | { kind: "alt"; label: string; row: number; text: string }
   | { kind: "go"; label: string; href: string };
@@ -47,7 +49,7 @@ async function useConversation(db: Db, userId: string, convId: string): Promise<
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
 
 /** 학생 맥락: 프로젝트(기간·개요·자주 나온 키워드·최근 기록 제목) + 포트폴리오(지금 쓰는 칸) */
-async function studentContext(db: Db, page: { path: string; projectId?: string | null; variant?: "simple" | "detailed" | null; template?: "portfolio" | "altform" | null }): Promise<{ text: string; ids: Map<string, string> }> {
+async function studentContext(db: Db, page: { path: string; projectId?: string | null; variant?: "simple" | "detailed" | null; template?: "portfolio" | "altform" | null; doc?: string | null }): Promise<{ text: string; ids: Map<string, string> }> {
   const [projects, records, overviews, portfolio] = await Promise.all([listProjects(db), listRecords(db), listOverviews(db).catch(() => ({})), getPortfolio(db).catch(() => null)]);
   const tags = new Map(toProjectTags(records).map((t) => [t.id, t]));
   const ids = new Map(projects.map((p) => [p.id, p.title]));
@@ -76,7 +78,10 @@ async function studentContext(db: Db, page: { path: string; projectId?: string |
     const pid = page.projectId && content[page.projectId] ? page.projectId : portfolio.project_ids[0];
     const c = pid ? content[pid] ?? {} : {};
     const secs = DRAFT_SECTIONS.filter((s) => (page.variant === "detailed") === s.key.startsWith("d_") && (c[s.key] ?? "").trim()).map((s) => `- ${s.key} (${s.label}): ${clip(c[s.key], 300)}`);
-    pf = `\n# 지금 쓰는 포트폴리오 (${portfolio.template_id})\n담은 프로젝트: ${portfolio.project_ids.map((x) => ids.get(x) ?? x).join(", ")}\n${pid ? `'${ids.get(pid)}' 칸 (id=${pid}):\n${secs.join("\n") || "- (아직 빈 칸)"}` : ""}`;
+    const pr = (portfolio.profile ?? {}) as Record<string, string>;
+    const profileText = [["slogan", "표지 한 줄 소개"], ["education", "학력"], ["skills", "관심 분야·키워드"], ["motivation", "나의 소개"], ["aspiration", "앞으로의 학습·진로 방향"]]
+      .map(([k, l]) => `- ${l}: ${(pr[k] ?? "").trim() ? clip(pr[k], 300) : "(비어 있음)"}`).join("\n");
+    pf = `\n# 표지 · 나의 소개\n${profileText}\n# 지금 쓰는 포트폴리오 (${portfolio.template_id})\n담은 프로젝트: ${portfolio.project_ids.map((x) => ids.get(x) ?? x).join(", ")}\n${pid ? `'${ids.get(pid)}' 칸 (id=${pid}):\n${secs.join("\n") || "- (아직 빈 칸)"}` : ""}`;
   }
   return { text: clip(`# 학생 프로젝트\n${blocks.join("\n\n") || "(아직 프로젝트 없음)"}${pf}`, 24000), ids };
 }
@@ -88,7 +93,7 @@ const SCHEMA = {
     actions: { type: "array", items: { type: "object", additionalProperties: false,
       required: ["kind", "label", "title", "body", "project_id", "section", "text", "href"],
       properties: {
-        kind: { type: "string", enum: ["note", "section", "alt", "go"] }, label: { type: "string" },
+        kind: { type: "string", enum: ["note", "section", "profile", "alt", "go"] }, label: { type: "string" },
         title: { type: "string" }, body: { type: "string" }, project_id: { type: "string" },
         section: { type: "string" }, text: { type: "string" }, href: { type: "string" },
       } } },
@@ -97,7 +102,7 @@ const SCHEMA = {
 
 const PAGES = ["/projects", "/graph", "/portfolio", "/scraps"];
 
-export async function chat(db: Db, userId: string, convId: string, history: ChatMsg[], page: { path: string; projectId?: string | null; variant?: "simple" | "detailed" | null; template?: "portfolio" | "altform" | null }): Promise<{ reply: string; actions: AssistAction[]; left: number; turnsLeft: number }> {
+export async function chat(db: Db, userId: string, convId: string, history: ChatMsg[], page: { path: string; projectId?: string | null; variant?: "simple" | "detailed" | null; template?: "portfolio" | "altform" | null; doc?: string | null }): Promise<{ reply: string; actions: AssistAction[]; left: number; turnsLeft: number }> {
   const asked = history.filter((m) => m.role === "user").length;
   if (!asked || history[history.length - 1]?.role !== "user") throw new Error("질문이 비어 있어요.");
   if (asked > ASSIST_TURNS) throw new Error(`한 대화에서는 질문 ${ASSIST_TURNS}개까지예요. 새 대화를 열어 주세요.`);
@@ -117,6 +122,7 @@ export async function chat(db: Db, userId: string, convId: string, history: Chat
 - 화면을 바꾸는 일은 직접 하지 말고 actions 로 '제안'만 한다. 학생이 만들기·고치기·이동을 원할 때만 제안하고, 그냥 질문이면 actions 는 빈 배열.
   · note: 진로탐색 노트 만들기 (title, body, project_id 는 관련 프로젝트 id 또는 "")
   · section: 포트폴리오 칸 고치기 — ${onPortfolio && !onAlt ? "지금 포트폴리오 화면이라 쓸 수 있다. project_id 와 section(칸 key) 과 고친 text 를 준다. 기록에 있는 사실만" : "지금은 쓰지 않는다"}
+  · profile: 표지·나의 소개 칸 고치기 — ${onPortfolio && !onAlt ? "section 에 slogan(표지 한 줄 소개, 40자)·skills(관심 분야·키워드, 쉼표)·motivation(나의 소개)·aspiration(앞으로의 방향) 중 하나, text 에 고친 글. 학력·수상·링크는 학생이 직접" : "지금은 쓰지 않는다"}
   · alt: 대체서식 활동내용 고치기 — ${onAlt ? "section 에 행 번호(\"1\"~), text 에 100자 이내 개조식 활동내용. 기록에 있는 사실만, 기관명 없이" : "지금은 쓰지 않는다"}
   · go: 화면 이동 (href 는 ${PAGES.join(", ")} 또는 /projects/<프로젝트 id>)
   · 쓰지 않는 칸은 "" 로 채운다. label 은 버튼에 보일 짧은 말(예: "노트 만들기", "개요 칸 바꾸기").
@@ -125,7 +131,7 @@ export async function chat(db: Db, userId: string, convId: string, history: Chat
 ${onAlt ? "" : `포트폴리오 칸 key (지금 화면은 ${variant === "detailed" ? "상세형" : "간단형"}, 이 칸들만): ${visible.map((s) => `${s.key}(${s.label})`).join(", ")}`}
 
 # 지금 화면
-${page.path}
+${page.path}${onPortfolio && !onAlt ? `\n지금 편집 중인 문서: ${page.doc === "profile" ? "P 표지 · 나의 소개" : page.doc ? `${page.doc} (프로젝트)` : "(모름)"} — 학생이 '이거·여기·지금 칸'이라고 하면 이 문서를 말한다` : ""}
 
 ${ctx}
 
@@ -142,6 +148,7 @@ ${history.slice(-12).map((m) => `${m.role === "user" ? "학생" : "도우미"}: 
     const label = (a.label || "").slice(0, 30);
     if (a.kind === "note" && a.title?.trim()) return [{ kind: "note", label: label || "노트 만들기", title: a.title.slice(0, 80), body: (a.body ?? "").slice(0, 2000), project_id: ids.has(a.project_id) ? a.project_id : "" }];
     if (a.kind === "section" && onPortfolio && ids.has(a.project_id) && keys.has(toVisible(a.section)) && a.text?.trim()) return [{ kind: "section", label: label || "칸 바꾸기", project_id: a.project_id, section: toVisible(a.section), text: a.text.slice(0, 1000) }];
+    if (a.kind === "profile" && onPortfolio && !onAlt && ["slogan", "skills", "motivation", "aspiration"].includes(a.section) && a.text?.trim()) return [{ kind: "profile", label: label || "표지·소개 바꾸기", field: a.section as "slogan", text: a.text.slice(0, a.section === "slogan" ? 40 : 1000) }];
     if (a.kind === "alt" && onAlt && /^\d{1,2}$/.test(a.section) && a.text?.trim()) return [{ kind: "alt", label: label || `${a.section}행 활동내용 바꾸기`, row: Number(a.section), text: a.text.replace(/\s+/g, " ").trim().slice(0, 140) }];
     if (a.kind === "go" && (PAGES.includes(a.href) || (a.href.startsWith("/projects/") && ids.has(a.href.slice(10))))) return [{ kind: "go", label: label || "이동", href: a.href }];
     return [];
