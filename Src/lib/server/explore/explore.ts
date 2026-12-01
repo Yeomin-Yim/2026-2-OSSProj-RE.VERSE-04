@@ -175,6 +175,9 @@ function addSimilar(side: ExploreSide, kind: "college" | "career", picks: Simila
   if (!picks.length) return;
   const prefix = kind === "college" ? "m:" : "j:";
   const byCode = new Map(latest(rows).map((r) => [r.code, r]));
+  // AI 가 같은 학과·직무를 두 번 고르면 id 가 겹쳐 그래프에 연결 없는 노드가 남는다 (D106): 처음 것만 쓴다
+  const seen = new Set<string>();
+  picks = picks.filter((p) => !seen.has(p.code) && !!seen.add(p.code));
   const nodes: ExNode[] = picks.map((p) => {
     const prof = byCode.get(p.code);
     return {
