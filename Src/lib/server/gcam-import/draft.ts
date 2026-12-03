@@ -2,6 +2,7 @@
 // 상대 경로로 불러온다: 터미널 시험 스크립트(node)에서도 그대로 쓰기 위해서.
 
 import { canonicalSubjects } from "../../core/gcam-import/subjects.ts";
+import { EMPTY_DAY, looksEmptyDay } from "../../core/gcam-import/emptyDay.ts";
 import { checkAssignment, parseSessions, resolveAssignment, type GcamUnit, type Session } from "../../core/gcam-import/gcam.ts";
 import type { Usage } from "../openai.ts";
 import { CLASS_SUBJECTS, groupSessions, type ExistingProject } from "./group.ts";
@@ -176,6 +177,16 @@ export async function buildDraft(units: GcamUnit[], existing: ExistingProject[],
       else draft.unassigned.push({ ...note, kind: "unsure", candidates: [], question: "어느 프로젝트의 기록인가요?" });
     }
 
+    // 한 일이 드러나지 않는 짧은 칸('특별히 없었다')은 AI 가 프로젝트에 넣었어도 저장하지 않는다 (D143, 사람 정답 확인)
+    for (const p of draft.projects.filter((p) => p.origin === "ai")) {
+      p.notes = p.notes.filter((n) => {
+        if (!looksEmptyDay(n.unit_ids.map((id) => unitText.get(id) ?? "").join(" "))) return true;
+        draft.skipped!.push({ ...n, reason: "활동이 없던 날" });
+        return false;
+      });
+    }
+    draft.projects = draft.projects.filter((p) => p.origin !== "ai" || p.notes.length);
+
     // 바로잡은 뒤에는 모든 단위가 정확히 한 번이어야 한다 (어기면 코드 버그)
     const fromAi = (n: DraftNote) => n.unit_ids.every((id) => restIds.has(id));
     const all = [...draft.projects.flatMap((p) => p.notes).filter(fromAi), ...draft.unassigned, ...draft.skipped!, ...draft.excluded.slice(1)];
@@ -212,7 +223,6 @@ const PROJECT_FLOW = /인터뷰|리서치|설문|현장\s?관찰|팀\s?(활동|�
 /** 프로젝트 말이 있어도 학교 행사인 것 */
 const SCHOOL_EVENT = /목표\s?설정|부스\s?체험|총회|학생\s?자치|자치회|오리엔테이션|\bOT\b|설명회|강연|특강|체육\s?대회|운동회|소풍|현장\s?체험|축제|해커톤\s?수업|미니\s?수업/u;
 /** 활동이 없던 날 */
-const EMPTY_DAY = /아파서|아팠|병\s?조퇴|조퇴|결석|쉬는\s?날|딱히\s?없|한\s?(것|게)\s?없|기록할\s?(것|게)\s?없/u;
 
 const TEAM_WORDS = /팀\s?(대화|활동|회의|프로젝트|빌딩)|팀원|팀플|AEIOU|현장\s?관찰|문제\s?정의|이해관계자|되어\s?보기|저니\s?맵|페르소나/iu;
 const PERSONAL_WORDS = /개주프|개인\s?주제|개인\s?성장|나를\s?찾는/u;
