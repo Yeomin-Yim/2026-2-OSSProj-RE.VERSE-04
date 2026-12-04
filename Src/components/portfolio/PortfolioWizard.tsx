@@ -1,7 +1,7 @@
 "use client";
 
 // 포트폴리오 만들기 3단계 (프로토타입 #/portfolio/1~3)
-//   1 유형 선택: 프로젝트 포트폴리오(간단형 · 상세형) / 학교생활기록부 대체서식
+//   1 유형 선택: 거캠용 · 사회진출용 포트폴리오 (A4 세로, D144) / 학교생활기록부 대체서식
 //   2 경험 선택: 내 프로젝트(Supabase)와 기록 확인 7항목
 //   3 초안 편집: 왼쪽 문서 구성 · 가운데 편집 · 오른쪽 문장 다듬기·증빙·참고 기록 / 대체서식 표 · 미리보기 · 인쇄
 //
@@ -28,13 +28,17 @@ import {
 import type { ProjectRow } from "@/lib/server/projects";
 import type { Portfolio } from "@/lib/server/student/portfolio";
 import {
-  altContent, draftTexts, edit, editedCount, fillMissing, originClass, photoFiles, profileFromRecords, refill, sectionsFor, withEvidenceDefaults,
+  altContent, draftTexts, edit, editedCount, fillMissing, growthFromRecords, originClass, photoFiles, profileFromRecords, refill, sectionsFor, withEvidenceDefaults,
   META, ORIGIN_HINT, ORIGIN_LABEL,
   type AiTexts, type ContentMap, type FileInfo, type ProjectContent, type SecKey, type SectionDef, type StructuredAiTexts, type Variant,
 } from "./compose";
 import { CoverImage } from "./CoverImage";
 import { AltSheet, type AltRowX } from "./Sheets";
-import { emptyItems, LandscapeDocument } from "./LandscapeDocument";
+import { EvidenceEditor } from "./EvidenceEditor";
+import { OriginBadge } from "./OriginBadge";
+import { PinEditor } from "./PinEditor";
+import { emptyItems, PortraitDocument } from "./PortraitDocument";
+import { GCAM_STAGES, PURPOSE_INFO, PURPOSE_LABEL, purposeOf, semesterOf, variantOf, type Purpose } from "./purpose";
 import { PrintPortal, waitForPrintAssets } from "./PrintPortal";
 import { PF_PLACE, basisOf, writePlace } from "./place";
 import { ResumeCard } from "./ResumeCard";
@@ -48,15 +52,10 @@ type Progress = { stage: "save" | "draft" | "error"; targets: string[]; done: st
 const PROFILE = "__profile";
 const MAX = 1000;
 const pad = (n: number) => String(n).padStart(2, "0");
-const VARIANT_INFO: Record<Variant, { label: string; pages: string; target: number; desc: string }> = {
-  simple: {
-    label: "간단형", pages: "프로젝트당 약 1쪽", target: 700,
-    desc: "여러 프로젝트를 한눈에 — 처음이면 이걸로",
-  },
-  detailed: {
-    label: "상세형", pages: "프로젝트당 약 2~4쪽", target: 1800,
-    desc: "면접·발표에서 한 프로젝트를 깊게 설명할 때",
-  },
+// 유형(D144): 거캠용 = detailed 칸, 사회진출용 = simple 칸 (저장 형식 그대로). 화면 이름은 PURPOSE_INFO
+const VARIANT_INFO: Record<Variant, { label: string }> = {
+  simple: { label: PURPOSE_INFO.career.label },
+  detailed: { label: PURPOSE_INFO.gcam.label },
 };
 
 // content(jsonb)에 형식(_meta)을 같이 담는다. 서버 타입은 3섹션이라 넓혀서 보낸다 (D005)
@@ -69,6 +68,30 @@ function unpack(raw: Portfolio["content"]): { content: ContentMap; variant: Vari
   return { content: rest as ContentMap, variant: m.variant === "detailed" ? "detailed" : "simple", pending: Array.isArray(m.pending) ? m.pending.filter((x): x is string => typeof x === "string") : [] };
 }
 const priorOf = (c: ProjectContent | undefined): AiTexts => ({ problem: c?.problem, role: c?.role, result: c?.result });
+
+const PURPOSE_COLORS: Record<Purpose, string[]> = {
+  gcam: ["#1B2A4A", "#2C6CCB", "#FADC67", "#EAF0FC"],
+  career: ["#1B2A4A", "#2C6CCB", "#FADC67", "#EAF0FC"],
+};
+/** 유형 카드의 문서 썸네일: 표지 + 본문 쪽 (실제 문서와 같은 패널 · 점선 · 대각선 · 색) */
+function TypeThumb({ purpose }: { purpose: Purpose }) {
+  return (
+    <div className="pft-thumb" aria-hidden="true">
+      <div className="pft-pg a">
+        <div className="s">{purpose === "career" && <span className="av" />}</div>
+        <div className="m">{purpose === "gcam"
+          ? <><i className="p" /><i className="t" /><i className="t" style={{ width: "55%" }} /><i /><i className="img" style={{ height: 40 }} /><i /><i /></>
+          : <><i className="p" /><i className="t" /><i /><i /><i className="img" /><i /><i style={{ width: "70%" }} /></>}</div>
+      </div>
+      <div className="pft-pg b">
+        <div className="s" />
+        <div className="m">{purpose === "gcam"
+          ? <div className="dotline"><i className="n" /><i /><i /><i className="img" /><i className="n" /><i /><i style={{ width: "70%" }} /></div>
+          : <><i className="p" style={{ width: "90%", height: 8 }} /><i className="img" style={{ height: 34 }} /><i className="t" style={{ height: 3, width: "45%" }} /><i /><i /><i className="t" style={{ height: 3, width: "45%" }} /><i /></>}</div>
+      </div>
+    </div>
+  );
+}
 
 interface Props {
   projects: PickProject[];
@@ -238,56 +261,54 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   }
 
   const tpl = TEMPLATES[type];
+  const purpose = purposeOf(variant);
   const prof = profile ?? emptyProfile();
 
-  // ───── 1단계
+  // ───── 1단계: 거캠용 / 사회진출용 (D144) + 대체서식은 따로
   function step1() {
     const isP = tpl.type === "portfolio";
+    const alt = TEMPLATES["altform-dongguk-2027"];
+    const pick = (pu: Purpose) => {
+      if (tpl.type !== "portfolio") { setType("portfolio-project"); queue({ template_id: "portfolio-project" }); }
+      setVariant(variantOf(pu));
+    };
+    const card = (pu: Purpose) => {
+      const info = PURPOSE_INFO[pu], on = isP && purpose === pu;
+      return (
+        <div key={pu} className={"pft-card " + pu + (on ? " sel" : "")} role="radio" aria-checked={on} tabIndex={0}
+          onClick={() => pick(pu)} onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); pick(pu); } }}>
+          <span className="radio"><Icon name="check" /></span>
+          <TypeThumb purpose={pu} />
+          <div>
+            <span className="pft-tag">{info.tagline}</span>
+            <h3>{info.full}</h3>
+            <div className="d">{info.desc}</div>
+            <ul>{info.points.map((x) => <li key={x}>{x}</li>)}</ul>
+            <div className="pft-swatch" aria-hidden="true">{PURPOSE_COLORS[pu].map((c) => <i key={c} style={{ background: c }} />)}</div>
+          </div>
+        </div>
+      );
+    };
     return (
       <>
-        <h1 className="title">어떤 형태로 정리할까요?</h1>
-        <p className="subtitle">고른 형태에 맞춰 RE:Cord가 내 프로젝트 기록으로 초안을 먼저 채워 둬요.</p>
-        <div className="type-grid tpl" role="radiogroup">
-          {templateList().map((t) => {
-            const on = t.id === type;
-            // 카드 = 이름 + 한 줄 + 작은 사실 한 줄. 쪽 수는 분량 카드(VARIANT_INFO)에만 (D051)
-            const meta = t.type === "portfolio"
-              ? "A4 가로 · PDF로 저장 · 분량은 아래에서"
-              : "학교가 정한 칸 그대로 · 칸마다 기록에서 찾은 문장";
-            return (
-              <button key={t.id} className={"type-card tpl" + (on ? " sel" : "")} role="radio" aria-checked={on}
-                onClick={() => { setType(t.id); queue({ template_id: t.id }); }}>
-                <span className="radio"><Icon name="check" /></span>
-                <h3>{t.name}</h3>
-                <div className="d">{t.type === "portfolio" ? "내 기록으로 표지·프로젝트·성장 정리까지 자동으로 채워요." : t.desc}</div>
-                <div className="tpl-meta">{meta}</div>
-              </button>
-            );
-          })}
+        <h1 className="title">어떤 포트폴리오를 만들까요?</h1>
+        <p className="subtitle">목적에 맞는 유형을 고르면 RE:Cord가 내 프로젝트 기록으로 초안을 먼저 채워 둬요. 두 유형 모두 A4 세로 PDF로 저장돼요.</p>
+        <div className="pft-grid" role="radiogroup" aria-label="포트폴리오 유형">{card("gcam")}{card("career")}</div>
+        {isP && <p className="hint" style={{ marginTop: 10 }}>같은 프로젝트를 담아도 유형마다 목차·문장·사진 배치가 달라요. 편집 화면에서도 바꿀 수 있고, 이미 쓴 글은 유형별로 그대로 남아요.</p>}
+        <div className="pft-alt">
+          <h2>대학 제출 서류</h2>
+          <button className={"type-card tpl" + (type === alt.id ? " sel" : "")} role="radio" aria-checked={type === alt.id}
+            onClick={() => { setType(alt.id); queue({ template_id: alt.id }); }}>
+            <span className="radio"><Icon name="check" /></span>
+            <h3>{alt.name}</h3>
+            <div className="d">{alt.desc}</div>
+            <div className="tpl-meta">학교가 정한 칸 그대로 · 칸마다 기록에서 찾은 문장</div>
+          </button>
         </div>
-        {isP && (
-          <div className="variant-pick">
-            <h2>포트폴리오 분량을 골라 주세요</h2>
-            <div className="variant-grid" role="radiogroup" aria-label="포트폴리오 분량">
-              {(["simple", "detailed"] as const).map((v) => {
-                const info = VARIANT_INFO[v], on = v === variant;
-                return (
-                  <button key={v} className={"variant-card" + (on ? " sel" : "")} role="radio" aria-checked={on} onClick={() => setVariant(v)}>
-                    <span className="radio"><Icon name="check" /></span>
-                    <span className="vc-head"><b>{info.label}</b><small>{info.pages}</small></span>
-                    <span className="vc-desc">{info.desc}</span>
-                    <span className="vc-pages" aria-hidden="true">{v === "simple" ? <i /> : <><i /><i /></>}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="hint">나중에 편집 화면에서도 바꿀 수 있고, 형식을 바꿔도 이미 쓴 글은 형식별로 그대로 남아요.</p>
-          </div>
-        )}
         {tpl.notice === "form" && <Notice type="form" />}
         <div className="pf-foot">
           <div className="msg"><svg className="sprout sp" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.5" /><path d="M8 8h8M8 12h8M8 16h5" /></svg><span><b>진로가 정해지지 않아도 시작할 수 있어요.</b></span></div>
-          <button className="btn primary" onClick={() => setStep(2)}>{isP ? `${VARIANT_INFO[variant].label}으로 시작` : "이 서식으로 시작"} <Icon name="arrowR" /></button>
+          <button className="btn primary" onClick={() => setStep(2)}>{isP ? `${PURPOSE_INFO[purpose].full}로 시작` : "이 서식으로 시작"} <Icon name="arrowR" /></button>
         </div>
       </>
     );
@@ -305,18 +326,33 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   const firstDraft = (pid: string, structured: StructuredAiTexts | null, base?: ProjectContent): ProjectContent =>
     ({ ...withEvidenceDefaults(refill(refill(base, sources[pid], "simple", { structured }), sources[pid], "detailed", { structured }), filesOf[pid] ?? []), _basis: basisOf(sources[pid]) });
 
-  // ───── 2단계
+  // ───── 2단계: 고른 순서 = 문서 순서. 위·아래로 바꾸고, 사회진출용은 대표 프로젝트를 고른다 (D144)
   function toggle(pid: string) {
     setSelected((s) => (s.includes(pid) ? s.filter((x) => x !== pid) : [...s, pid]));
   }
+  function moveSel(pid: string, d: number) {
+    setSelected((s) => {
+      const i = s.indexOf(pid), j = i + d;
+      if (i < 0 || j < 0 || j >= s.length) return s;
+      const n = [...s]; [n[i], n[j]] = [n[j], n[i]]; return n;
+    });
+  }
+  // 아직 초안이 없는 프로젝트의 대표 표시는 초안을 만들 때 넣는다 (content 에 미리 넣으면 '이미 쓴 초안'으로 보여 AI 초안을 건너뛴다)
+  const [featPick, setFeatPick] = useState<string[]>([]);
+  const isFeat = (pid: string) => (content[pid] ? !!content[pid].featured : featPick.includes(pid));
+  function toggleFeat(pid: string) {
+    if (content[pid]) putContent({ ...content, [pid]: { ...content[pid], featured: !content[pid].featured } });
+    else setFeatPick((f) => (f.includes(pid) ? f.filter((x) => x !== pid) : [...f, pid]));
+  }
   async function build(pick: string[] = selected) {
     if (!pick.length) return;
-    const nextOrder = [...order.filter((x) => pick.includes(x)), ...pick.filter((x) => !order.includes(x))];
+    // 2단계에서 고른·옮긴 순서 그대로 (D144: 전에는 기존 순서를 유지하고 새 프로젝트를 뒤에 붙였다)
+    const nextOrder = [...pick];
     const isP = TEMPLATES[type].type === "portfolio";
     // 처음 담는 프로젝트만 초안을 새로 만든다. 이미 있는 글(고친 글 포함)은 그대로 둔다.
     const fresh = nextOrder.filter((pid) => !content[pid]);
     const nextContent = { ...content };
-    for (const pid of fresh) nextContent[pid] = firstDraft(pid, null);
+    for (const pid of fresh) nextContent[pid] = { ...firstDraft(pid, null), ...(featPick.includes(pid) ? { featured: true } : {}) };
     // 대체서식: 프로젝트마다 한 행 (활동명·기간 + 활동내용 기본값). 이미 있는 행·쓴 활동내용은 그대로
     const keep = alt.rows.filter((r) => !r.pid || nextOrder.includes(r.pid)) as AltRowX[];
     for (const pid of nextOrder) {
@@ -348,7 +384,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
         return r;
       }));
       const merged = { ...nextContent };
-      aiTargets.forEach((pid, i) => { const r = results[i]; if (typeof r !== "string") merged[pid] = firstDraft(pid, r, merged[pid]); });
+      aiTargets.forEach((pid, i) => { const r = results[i]; if (typeof r !== "string") merged[pid] = { ...firstDraft(pid, r, merged[pid]), ...(merged[pid]?.featured ? { featured: true } : {}) }; });
       const err = results.find((r): r is string => typeof r === "string");
       putContent(merged);
       setStalled([]);
@@ -407,31 +443,46 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   }
   const changed = (pid: string) => { const b = content[pid]?._basis; return !!b && !!sources[pid] && b !== basisOf(sources[pid]); };
   function step2() {
+    const isP = tpl.type === "portfolio";
+    const card = (p: PickProject) => {
+      const on = selected.includes(p.id), no = selected.indexOf(p.id);
+      return (
+        <div key={p.id} className={"pick" + (on ? " sel" : "")} role="checkbox" aria-checked={on} tabIndex={0}
+          onClick={() => toggle(p.id)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === " " || e.key === "Enter")) { e.preventDefault(); toggle(p.id); } }}>
+          <span className="cb">{on && <Icon name="check" />}</span>
+          <div style={{ flex: 1 }}>
+            <b>{on && <span className="pick-no">{pad(no + 1)}</span>}{p.title}</b>
+            <div className="pp">{period(p)} · 자료 {p.record_count}개{content[p.id] ? " · 이미 쓴 초안이 있어요" : ""}</div>
+            <div className="chips">
+              {CHECK_ORDER.map((k) => <span key={k} className={"chip" + (p.checks[k] ? " on" : "")}>{p.checks[k] ? "✓ " : "— "}{CHECK_LABEL[k]}</span>)}
+            </div>
+          </div>
+          {on && (
+            <div className="pick-tools" onClick={(e) => e.stopPropagation()}>
+              {isP && purpose === "career" && (
+                <button type="button" className={"btn sm" + (isFeat(p.id) ? " feat-on" : "")} aria-pressed={isFeat(p.id)} onClick={() => toggleFeat(p.id)}>
+                  <Icon name="star" />{isFeat(p.id) ? "대표 프로젝트" : "대표로 지정"}
+                </button>
+              )}
+              <button type="button" className="icon-btn" disabled={no === 0} onClick={() => moveSel(p.id, -1)} aria-label="앞으로"><Icon name="up" /></button>
+              <button type="button" className="icon-btn" disabled={no === selected.length - 1} onClick={() => moveSel(p.id, 1)} aria-label="뒤로"><Icon name="down" /></button>
+            </div>
+          )}
+        </div>
+      );
+    };
+    // 고른 프로젝트를 고른 순서대로 위에, 나머지는 원래 순서로
+    const list = [...selected.map((id) => projects.find((p) => p.id === id)).filter((p): p is PickProject => !!p), ...projects.filter((p) => !selected.includes(p.id))];
     return (
       <>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 8 }}>
           <div>
             <h1 className="title">담을 프로젝트를 선택해 주세요.</h1>
-            <p className="subtitle">기록에서 확인된 항목을 보고 골라요.{tpl.type === "portfolio" && <> · <b>{VARIANT_INFO[variant].label}</b> ({VARIANT_INFO[variant].pages})</>}</p>
+            <p className="subtitle">{isP ? <>고른 순서대로 문서에 담겨요 · <b>{PURPOSE_INFO[purpose].full}</b>{purpose === "career" ? " · ★ 대표 프로젝트는 표지에 크게 나와요" : " · 한 학기 활동을 시간 순서로 놓아 보세요"}</> : "기록에서 확인된 항목을 보고 골라요."}</p>
           </div>
           <div className="legend-chips"><span className="chip on">✓ 기록 있음</span><span className="chip">— 미확인</span></div>
         </div>
-        {projects.length ? projects.map((p) => {
-          const on = selected.includes(p.id);
-          return (
-            <div key={p.id} className={"pick" + (on ? " sel" : "")} role="checkbox" aria-checked={on} tabIndex={0}
-              onClick={() => toggle(p.id)} onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(p.id); } }}>
-              <span className="cb">{on && <Icon name="check" />}</span>
-              <div style={{ flex: 1 }}>
-                <b>{p.title}</b>
-                <div className="pp">{period(p)} · 자료 {p.record_count}개{content[p.id] ? " · 이미 쓴 초안이 있어요" : ""}</div>
-                <div className="chips">
-                  {CHECK_ORDER.map((k) => <span key={k} className={"chip" + (p.checks[k] ? " on" : "")}>{p.checks[k] ? "✓ " : "— "}{CHECK_LABEL[k]}</span>)}
-                </div>
-              </div>
-            </div>
-          );
-        }) : (
+        {projects.length ? list.map(card) : (
           <div className="card panel empty-note" style={{ marginTop: 16 }}>
             프로젝트가 없어요. 먼저 프로젝트를 만들어 주세요.<br />
             <Link className="btn sm primary" href="/projects" style={{ marginTop: 10 }}>프로젝트 관리로 가기</Link>
@@ -495,8 +546,16 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   function setField(pid: string, patch: Partial<ProjectContent>) {
     putContent({ ...content, [pid]: { ...(content[pid] ?? {}), ...patch } });
   }
-  function setProf(k: keyof ProfileDraft, v: string) {
-    const next = { ...prof, [k]: v };
+  const profRef = useRef(prof);
+  useEffect(() => { profRef.current = prof; });
+  function setPins(pins: NonNullable<ProfileDraft["photos"]>) {
+    const next = { ...profRef.current, photos: pins };
+    profRef.current = next;
+    setProfile(next); queue({ profile: next });
+  }
+  function setProf(k: Exclude<keyof ProfileDraft, "photos">, v: string) {
+    const next = { ...profRef.current, [k]: v };
+    profRef.current = next;
     setProfile(next); queue({ profile: next });
   }
   function move(d: number) {
@@ -529,7 +588,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     setCur(PROFILE);
     if (welcome) setWelcome(false);
     if (step !== 3) setStep(3);
-    setProf(field as keyof ProfileDraft, text);
+    setProf(field as Exclude<keyof ProfileDraft, "photos">, text);
     toast("도우미가 제안한 글을 넣었어요 · 내 말로 다듬어 주세요");
     return true;
   };
@@ -598,7 +657,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     return (
       <div className="card panel">
         <h2 style={{ fontSize: 13, marginBottom: 12 }}>문서 구성</h2>
-        <button className={"ord-item" + (isP ? " sel" : "")} onClick={() => setCur(PROFILE)}><span className="no">P</span>표지 · 나의 소개{isP && <small>현재 편집 중</small>}</button>
+        <button className={"ord-item" + (isP ? " sel" : "")} onClick={() => setCur(PROFILE)}><span className="no">P</span>{purpose === "gcam" ? "표지 · 소개 · 회고" : "표지 · 나의 소개"}{isP && <small>현재 편집 중</small>}</button>
         {order.map((pid, i) => (
           <button key={pid} className={"ord-item" + (pid === cur ? " sel" : "")} onClick={() => setCur(pid)}>
             <span className="no">{pad(i + 1)}</span>{sources[pid].title}
@@ -615,20 +674,36 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     );
   }
 
-  // 표지·나의 소개·성장 정리 쪽에 들어가는 값. 라벨은 문서 구성에 맞춰 화면에서 바꿔 보여 준다 (서식 정의는 그대로)
-  const PROFILE_UI: { k: keyof ProfileDraft; label: string; guide: string; ph: string; rows?: number; limit?: number }[] = [
-    { k: "slogan", label: "표지 한 줄 소개", guide: "표지 이름 위에 들어가요. 나를 한 구절로 소개해요.", ph: "예: 관찰에서 출발해 근거로 개선하는 학생", limit: 40 },
-    { k: "education", label: "학력", guide: "표지와 나의 소개에 들어가요.", ph: "예: OO고등학교 재학 (2024.03 ~ )" },
-    { k: "skills", label: "관심 분야 · 키워드", guide: "내 기록에서 많이 나온 키워드로 채웠어요. 쉼표로 나눠요.", ph: "예: 설문 조사, 데이터 분석", limit: 120 },
-    { k: "motivation", label: "나의 소개 (관심 분야와 탐구 주제)", guide: "어떤 문제에 관심을 갖고 프로젝트를 해 왔는지 적어요. 나의 소개 쪽 첫 글이에요.", ph: "기록에서 채우기를 누르면 각 프로젝트의 시작 계기 문장을 가져와요.", rows: 6, limit: 1000 },
-    { k: "aspiration", label: "앞으로의 학습 · 진로 방향", guide: "성장과 역량 정리 쪽 마지막에 들어가요.", ph: "기록에서 채우기를 누르면 기록의 '다음에·앞으로' 문장을 가져와요.", rows: 5, limit: 1000 },
-    { k: "awards", label: "수상 · 자격 (직접 입력)", guide: "기록에 없는 항목은 비워 두세요.", ph: "한 줄에 하나씩", rows: 3, limit: 500 },
-    { k: "link", label: "포트폴리오 · SNS 링크", guide: "", ph: "예: https://…" },
-  ];
-  function fillProfile(k: "motivation" | "aspiration") {
-    const v = profileFromRecords(order.map((p) => sources[p]).filter(Boolean), content, variant)[k];
+  // 표지·소개·회고 쪽에 들어가는 값 (유형별로 칸과 이름이 다르다, D144). 저장은 같은 profile jsonb
+  type ProfKey = Exclude<keyof ProfileDraft, "photos">;
+  const PROFILE_UI: Record<Purpose, { k: ProfKey; label: string; guide: string; ph: string; rows?: number; limit?: number }[]> = {
+    gcam: [
+      { k: "title", label: "포트폴리오 제목", guide: "표지에 크게 들어가요.", ph: "예: 질문에서 시작한 한 학기", limit: 40 },
+      { k: "semester", label: "학기", guide: "표지와 한 학기 돌아보기에 들어가요. 비우면 프로젝트 기간으로 정해요.", ph: `예: ${semesterOf(order.map((p) => sources[p]).filter(Boolean)) || "2026년 2학기"}`, limit: 20 },
+      { k: "slogan", label: "학기를 대표하는 한 줄 소개", guide: "표지 제목 아래 들어가요.", ph: "예: 관찰한 것을 기록하고, 기록으로 다시 고친 학기", limit: 40 },
+      { k: "education", label: "소속", guide: "표지 이름 아래 들어가요.", ph: "예: 거꾸로캠퍼스 OO랩" },
+      { k: "skills", label: "주요 학습 주제", guide: "한 학기 돌아보기에 들어가요. 쉼표로 나눠요.", ph: "예: 사용자 조사, 데이터 분석", limit: 120 },
+      { k: "motivation", label: "한 학기 활동 소개", guide: "한 학기 돌아보기 첫 글이에요. 어떤 문제에 관심을 두고 어떤 활동을 했는지.", ph: "기록 문장 넣기를 누르면 각 프로젝트의 시작 계기 문장을 가져와요.", rows: 6, limit: 1000 },
+      { k: "growth", label: "성장했다고 느끼는 부분", guide: "학기 전체 회고에 들어가요.", ph: "기록 문장 넣기를 누르면 기록의 배움·느낀 점 문장을 가져와요.", rows: 4, limit: 800 },
+      { k: "memorable", label: "기억에 남는 활동", guide: "학기 전체 회고에 들어가요. 직접 적어요.", ph: "예: 처음 인터뷰를 다시 설계했던 날", rows: 3, limit: 600 },
+      { k: "aspiration", label: "앞으로 발전시키고 싶은 부분", guide: "학기 전체 회고 마지막에 들어가요.", ph: "기록 문장 넣기를 누르면 기록의 '다음에·앞으로' 문장을 가져와요.", rows: 4, limit: 1000 },
+    ],
+    career: [
+      { k: "slogan", label: "나를 나타내는 한 줄 소개", guide: "표지 인사말(안녕하세요 / ○○ / 이름입니다)의 ○○ 자리에 들어가요.", ph: "예: 관찰에서 출발해 근거로 개선하는 학생", limit: 40 },
+      { k: "field", label: "관심 분야 · 진로 방향", guide: "표지와 강점 쪽에 들어가요. 정해지지 않았으면 관심 있는 주제만 적어도 돼요.", ph: "예: 사용자 경험(UX) 설계, 공공 데이터 서비스", limit: 120 },
+      { k: "education", label: "학력 · 소속", guide: "표지와 강점 쪽에 들어가요.", ph: "예: OO고등학교 재학 (2024.03 ~ )" },
+      { k: "skills", label: "핵심 역량 키워드", guide: "기록에서 확인된 키워드만 역량 표에 들어가요(근거 프로젝트가 있는 것만). 쉼표로 나눠요.", ph: "예: 설문 조사, 데이터 분석", limit: 120 },
+      { k: "motivation", label: "나의 소개", guide: "강점과 역량 쪽 첫 글이에요. 어떤 문제에 관심을 갖고 프로젝트를 해 왔는지.", ph: "기록 문장 넣기를 누르면 각 프로젝트의 시작 계기 문장을 가져와요.", rows: 6, limit: 1000 },
+      { k: "aspiration", label: "앞으로의 방향 · 포부", guide: "마지막 쪽에 들어가요. 도전하고 싶은 분야와 키우고 싶은 역량.", ph: "기록 문장 넣기를 누르면 기록의 '다음에·앞으로' 문장을 가져와요.", rows: 5, limit: 1000 },
+      { k: "awards", label: "수상 · 자격 (직접 입력)", guide: "기록에 없는 항목은 비워 두세요.", ph: "한 줄에 하나씩", rows: 3, limit: 500 },
+      { k: "link", label: "포트폴리오 · SNS 링크", guide: "", ph: "예: https://…" },
+    ],
+  };
+  function fillProfile(k: "motivation" | "aspiration" | "growth") {
+    const ps = order.map((p) => sources[p]).filter(Boolean);
+    const v = k === "growth" ? growthFromRecords(ps) : profileFromRecords(ps, content, variant)[k];
     if (!v) return toast("기록에서 가져올 문장을 찾지 못했어요. 직접 적어 주세요.");
-    if (prof[k].trim() && !window.confirm("지금 쓴 글을 기록에서 가져온 문장으로 바꿀까요?")) return;
+    if ((prof[k] ?? "").trim() && !window.confirm("지금 쓴 글을 기록에서 가져온 문장으로 바꿀까요?")) return;
     setProf(k, v);
     toast("기록 원문 문장을 그대로 가져왔어요 · 내 말로 다듬어 주세요");
   }
@@ -650,9 +725,9 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   function profileEditor() {
     return (
       <div className="card panel resume">
-        <h3 className="edit-title">표지 · 나의 소개</h3>
-        <div className="edit-meta">표지, 나의 소개, 성장과 역량 정리 쪽에 들어가요.</div>
-        {PROFILE_UI.map(({ k, label, guide, ph, rows, limit }) => {
+        <h3 className="edit-title">{purpose === "gcam" ? "표지 · 한 학기 소개 · 회고" : "표지 · 나의 소개 · 앞으로의 방향"}</h3>
+        <div className="edit-meta">{purpose === "gcam" ? "표지, 한 학기 돌아보기, 학기 전체 회고 쪽에 들어가요." : "자기소개 표지, 나의 강점과 역량, 앞으로의 방향 쪽에 들어가요."}</div>
+        {PROFILE_UI[purpose].map(({ k, label, guide, ph, rows, limit }) => {
           const v = prof[k] ?? "";
           return (
             <div key={k} className="sec">
@@ -663,7 +738,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
                     {profBusy === k ? <><Icon name="sparkle" />쓰는 중<LoadingDots /></> : <><Icon name="sparkle" />{v.trim() ? "AI로 다시 쓰기" : "AI로 쓰기"}</>}
                   </button>
                 )}
-                {(k === "motivation" || k === "aspiration") && !v.trim() && <button className="sec-rec" onClick={() => fillProfile(k)} title="기록 원문에서 맞는 문장을 옮겨 와요">기록 문장 넣기</button>}
+                {(k === "motivation" || k === "aspiration" || k === "growth") && !v.trim() && <button className="sec-rec" onClick={() => fillProfile(k)} title="기록 원문에서 맞는 문장을 옮겨 와요">기록 문장 넣기</button>}
               </h4>
               {guide && <div className="g">{guide}</div>}
               <div className="ta">
@@ -677,12 +752,17 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
             </div>
           );
         })}
+        <PinEditor purpose={purpose} pins={prof.photos ?? []} projects={order.filter((p) => sources[p]).map((p) => ({ id: p, title: sources[p].title }))} files={filesOf}
+          onChange={setPins}
+          onUploaded={(add) => { setPins([...(add.some((x) => x.at === "cover") ? (profRef.current.photos ?? []).filter((x) => x.at !== "cover") : (profRef.current.photos ?? [])), ...add.slice(add[0]?.at === "cover" ? -1 : 0)]); toast(`사진 ${add.length}장을 올려 넣었어요`); }} />
       </div>
     );
   }
 
   /** 항목 하나: 제목 · 출처 배지 · 다시 채우기 · 안내 · 입력칸 · 분량 · (비었으면) 추가 확인 필요 */
-  function sectionEditor(pid: string, sec: SectionDef) {
+  function sectionEditor(pid: string, base: SectionDef) {
+    // 유형별 칸 이름·안내 (D144). 저장 키는 그대로
+    const sec = { ...base, ...PURPOSE_LABEL[purpose][base.key] };
     const c = content[pid], v = c?.[sec.key] ?? "", origin = c?._src?.[sec.key];
     const over = v.length > sec.soft;
     const common = {
@@ -696,7 +776,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
         <h4 className="sec-h">
           {sec.no ? <span className="sec-no">{sec.no}</span> : <span className="sec-no sub" aria-hidden="true">·</span>}{sec.label}
           {/* 출처는 작은 글씨로 (어디서 온 글인지는 신뢰의 근거라 지우지 않는다, D006·D047) */}
-          {origin ? <span className={"origin-badge quiet " + originClass(origin)} title={ORIGIN_HINT[origin]}>{ORIGIN_LABEL[origin]}</span>
+          {origin ? <OriginBadge origin={origin} quiet />
             : v.trim() ? <span className="origin-badge quiet saved" title="이전에 저장한 글이에요.">저장된 글</span>
             : <span className="origin-badge need">비어 있음</span>}
           {/* 이 칸만 AI 로 다시 쓰기 (D111). 전에는 기록 원문 발췌로 바꾸는 새로고침 아이콘이라 AI 글이 발췌로 바뀌어 헷갈렸다 */}
@@ -730,7 +810,8 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
     const s = sources[pid], photos = photoFiles(filesOf[pid] ?? []), cover = content[pid]?.cover ?? "";
     return (
       <div className="sec info-sec">
-        <h4 className="sec-h"><span className="sec-no">1</span>프로젝트 정보</h4>
+        <h4 className="sec-h">{purpose === "gcam" ? "프로젝트 정보 · 대표 이미지" : "프로젝트 정보 · 대표 결과물 이미지"}</h4>
+        <div className="g">{purpose === "gcam" ? "대표 이미지는 이 활동 쪽의 왼쪽 패널과 표지에 들어가요." : "대표 이미지는 사례 첫머리에 크게 들어가요. 완성된 결과물·화면 사진이 좋아요."}</div>
         <div className="info-grid">
           <div className="cover-box">
             {cover ? <CoverImage recordId={cover} alt={`${s.title} 대표 이미지`} className="cover-img" /> : <div className="cover-img cover-ph">{photos.length ? "대표 이미지 없음" : "사진 자료가 없어요"}</div>}
@@ -753,10 +834,10 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
   function step3Project() {
     const head = (
       <div className="page-head">
-        <div><h1 className="title">프로젝트 포트폴리오</h1><p className="subtitle">RE:Cord가 채운 초안을 읽고, 내 말로 고친 뒤 미리보기로 확인하세요.</p></div>
+        <div><h1 className="title">{PURPOSE_INFO[purpose].full}</h1><p className="subtitle">{PURPOSE_INFO[purpose].desc} · RE:Cord가 채운 초안을 읽고 내 말로 고친 뒤 미리보기로 확인하세요.</p></div>
         <div className="head-tools">
-          <Segmented label="포트폴리오 분량" value={variant} onChange={setVariant}
-            options={[{ value: "simple", label: "간단형" }, { value: "detailed", label: "상세형" }]} />
+          <Segmented label="포트폴리오 유형" value={variant} onChange={setVariant}
+            options={[{ value: "detailed", label: PURPOSE_INFO.gcam.label }, { value: "simple", label: PURPOSE_INFO.career.label }]} />
           {saveBadge}
           <button className="btn primary" onClick={() => setPreview(true)}><Icon name="eye" /> 미리보기</button>
         </div>
@@ -795,8 +876,9 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
       );
     }
     const s = sources[cur], c = content[cur], pos = order.indexOf(cur);
-    const secs = sectionsFor(variant), info = VARIANT_INFO[variant];
-    const pageNo = variant === "simple" ? `${pos + 2}쪽` : `${pos * 2 + 2}–${pos * 2 + 3}쪽`;
+    const secs = sectionsFor(variant);
+    // 거캠용은 문서와 같은 6단계 제목을 칸 위에 보여 준다
+    const stageAt = (k: SecKey) => (purpose === "gcam" ? GCAM_STAGES.find((st) => st.keys[0] === k) : undefined);
     return (
       <>
         {head}
@@ -808,7 +890,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
             <div className="edit-head">
               <div>
                 <h3 className="edit-title"><span className="ord-no">{pad(pos + 1)}</span>{s.title}</h3>
-                <div className="edit-meta">{period(s)} · <b className="ord-pos">{info.label} · 포트폴리오 {pageNo} · {pos + 1}/{order.length}번째 프로젝트</b></div>
+                <div className="edit-meta">{period(s)} · <b className="ord-pos">{PURPOSE_INFO[purpose].label} · {pos + 1}/{order.length}번째 {purpose === "gcam" ? "활동" : "사례"}</b></div>
               </div>
               <button className="btn sm edit-redraft" disabled={drafting} onClick={() => redraft(cur)}>
                 {drafting ? <><Icon name="sparkle" />새 초안을 쓰는 중<LoadingDots /></> : <><Icon name="sparkle" />전체 초안 다시 만들기</>}
@@ -832,18 +914,35 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
                 <span><b>예전에 만든 초안이에요.</b> 지금 구성(상세형 목표·의사결정, 간단형 배운 점 등)으로 기록을 더 활용하려면 <b>전체 초안 다시 만들기</b>를 눌러 주세요. 직접 고친 항목은 그대로 둬요.</span>
               </div>
             )}
-            {variant === "simple" && infoBlock(cur)}
-            {secs.map((sec) => (
-              <div key={sec.key}>
-                {sectionEditor(cur, sec)}
-              </div>
-            ))}
+            {purpose === "career" && (
+              <label className={"feat-toggle" + (c?.featured ? " on" : "")}>
+                <input type="checkbox" checked={!!c?.featured} onChange={() => setField(cur, { featured: !c?.featured })} />
+                <b>대표 프로젝트</b><small>표지의 대표 프로젝트 · 역량 표의 첫 근거로 써요</small>
+              </label>
+            )}
+            {infoBlock(cur)}
+            {secs.map((sec) => {
+              const st = stageAt(sec.key);
+              return (
+                <div key={sec.key}>
+                  {st && <div className="stage-h"><span>{st.no}</span>{st.title}</div>}
+                  {sectionEditor(cur, sec)}
+                </div>
+              );
+            })}
             {prompts([["portfolio-project", [s]]], true)}
           </div>
           <div className="col-right"><div className="card panel">
             <ResultPanel pid={cur} files={filesOf[cur] ?? []} chosen={content[cur]?.evidence ?? []}
               onToggle={(fid) => { const ch = content[cur]?.evidence ?? []; setField(cur, { evidence: ch.includes(fid) ? ch.filter((x) => x !== fid) : [...ch, fid] }); }}
               onView={(fid) => { const r = s.records.find((x) => x.id === fid); if (r) setViewRecord({ title: r.title, text: r.text }); }} />
+            <EvidenceEditor pid={cur} purpose={purpose} files={filesOf[cur] ?? []} content={c} projectTitle={s.title} onChange={(patch) => setField(cur, patch)}
+              onAdd={(ids) => {
+                // 업로드를 기다리는 동안 다른 칸을 고쳤을 수 있어 최신 내용(contentRef)에 더한다
+                const latest = contentRef.current, pc = latest[cur] ?? {};
+                putContent({ ...latest, [cur]: { ...pc, evidence: [...(pc.evidence ?? []), ...ids.filter((x) => !(pc.evidence ?? []).includes(x))] } });
+                toast(`사진 ${ids.length}장을 올려 문서에 넣었어요 · 위치와 캡션을 정해 주세요`);
+              }} />
           </div></div>
         </div>
       </>
@@ -1006,7 +1105,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
       {progressOverlay()}
 
       {preview && (
-        <Modal title={isAlt ? "미리보기" : `미리보기 · ${VARIANT_INFO[variant].label} · A4 가로${pageTotal ? ` · ${pageTotal}쪽` : ""}`} wide onClose={() => setPreview(false)}>
+        <Modal title={isAlt ? "미리보기" : `미리보기 · ${PURPOSE_INFO[purpose].full} · A4 세로${pageTotal ? ` · ${pageTotal}쪽` : ""}`} wide onClose={() => setPreview(false)}>
           {/* 버튼은 맨 위에 두고, 창 안에서 스크롤해도 따라 보이게 (sticky) */}
           <div className="preview-bar no-print">
             <p>{isAlt ? "대체서식은 참고용입니다. 제출 전 해당 대학의 공식 서식·유의사항을 직접 확인하세요." : "기록과 다른 곳이 없는지 한 번 더 읽어 보세요."} 인쇄 창에서 대상을 ‘PDF로 저장’으로 고르면 파일로 저장돼요.</p>
@@ -1023,7 +1122,7 @@ export function PortfolioWizard({ projects, initial, initialStep, initialType, i
             </div>
           )}
           {isAlt ? <div className="doc-scroll"><AltSheet alt={alt} name={userName} edit={false} /></div>
-            : <LandscapeDocument {...docProps} onPages={setPageTotal} />}
+            : <PortraitDocument {...docProps} onPages={setPageTotal} />}
         </Modal>
       )}
       {preview && isAlt && <PrintPortal page="altform"><AltSheet alt={alt} name={userName} edit={false} /></PrintPortal>}

@@ -5,7 +5,8 @@ import { LoadingDots } from "@/components/ui/LoadingDots";
 import { Icon } from "@/components/ui/Icon";
 import { TEMPLATES, type AltRow } from "@/lib/core/index.ts";
 import type { AltEdu, AltForm } from "@/lib/server/student/portfolio";
-import { altWarnings, originClass, ORIGIN_LABEL, type Origin } from "./compose";
+import { altWarnings, type Origin } from "./compose";
+import { OriginBadge } from "./OriginBadge";
 
 /** 대체서식 한 행 + 활동내용 출처 (jsonb 라 서버 변경 없이 같이 저장된다) */
 export type AltRowX = AltRow & { src?: Origin };
@@ -101,7 +102,7 @@ export function AltSheet({ alt, name, edit, onHead, onRow, onDel, onAdd, onOath,
                       <textarea className="af-in" rows={3} value={row[c.key]} placeholder={c.ph} onChange={(e) => onRow?.(i, c.key, e.target.value)} />
                       <div className={"cnt" + (row.content.length > lim ? " over" : "")}>{row.content.length} / {lim}</div>
                       <div className="af-meta no-print">
-                        {row.content.trim() && row.src && row.src !== "edited" && <span className={"origin-badge " + originClass(row.src)}>{ORIGIN_LABEL[row.src]}</span>}
+                        {row.content.trim() && row.src && row.src !== "edited" && <OriginBadge origin={row.src} />}
                         {altWarnings(row.content, lim).map((w) => <span key={w} className="af-warn">{w}</span>)}
                         {canFill?.(row) && onAi && (
                           <button type="button" className="btn ghost af-ai" disabled={aiBusy.includes(i)} onClick={() => onAi(i)}>

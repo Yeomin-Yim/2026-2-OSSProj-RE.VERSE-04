@@ -40,7 +40,8 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
       end_date: p.end_date,
       overview: overviews[p.id] ?? {},
       records: [...mine].reverse().map((r) => ({ id: r.id, title: r.title, text: r.raw_text })),
-      tags: [...count].sort((a, b) => b[1] - a[1]).map(([code]) => tagLabel(code, dict)),
+      // 서로 다른 태그 코드가 같은 이름일 수 있어 이름으로 한 번 더 중복을 뺀다 (D144: 같은 key 오류)
+      tags: [...new Set([...count].sort((a, b) => b[1] - a[1]).map(([code]) => tagLabel(code, dict)))],
     };
     // 증빙 고르기·대표 이미지용 자료 정보 (이미 읽은 기록에서 옮기기만 한다)
     const files = [...mine].reverse().map((r) => ({

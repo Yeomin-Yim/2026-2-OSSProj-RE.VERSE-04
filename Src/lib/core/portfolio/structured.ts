@@ -36,7 +36,7 @@ export const STRUCTURED_DRAFT_SCHEMA = { type: "object", additionalProperties: f
   required: ["simple", "detailed"], properties: { simple: sectionSchema(SIMPLE_KEYS), detailed: sectionSchema(DETAILED_KEYS) } };
 
 /**
- * 포트폴리오 문체 (D144, 사람 피드백 "학생 말투·사적인 내용 그대로 — 이걸로 대입할 수 있겠냐"):
+ * 포트폴리오 문체 (D145, 사람 피드백 "학생 말투·사적인 내용 그대로 — 이걸로 대입할 수 있겠냐"):
  * 일지를 옮기지 않고 입학사정관이 읽는 공식 문서로 다시 쓴다. 사실은 그대로, 표현·구성만 바꾼다.
  */
 export const PORTFOLIO_STYLE = `문체와 구성 (자기소개서·포트폴리오 문체. 읽는 사람은 대학 입학사정관·면접관이고, 이 글 하나로 학생의 탐구 과정과 역량을 판단해 합격 여부를 가를 수 있어야 한다)
@@ -59,7 +59,7 @@ ${PORTFOLIO_STYLE}
 ${DRAFT_SECTIONS.map((s) => `- ${s.key} · ${s.label} · ${s.target}자: ${s.instruction}`).join("\n")}
 마지막 확인: 글을 쓴 칸은 빠짐없이 sids 에 그 문장을 뒷받침하는 [문장ID]를 1개 이상 적는다. sids 가 빈 칸은 저장되지 않는다.`;
 
-/** 학교 줄임말 → 정식 명칭 (D144). 같은 뜻의 이름 바꾸기라 새 사실을 만들지 않는다. AI 가 프롬프트를 어겨도 코드가 마무리한다 */
+/** 학교 줄임말 → 정식 명칭 (D145). 같은 뜻의 이름 바꾸기라 새 사실을 만들지 않는다. AI 가 프롬프트를 어겨도 코드가 마무리한다 */
 const FORMAL_TERMS: [RegExp, string][] = [
   [/개주프/g, "개인주제 프로젝트"], [/개성프/g, "개인성장 프로젝트"], [/문탐/g, "문제탐색"], [/부캠/g, "부트캠프"],
   [/중피/g, "중간 피드백"], [/종피/g, "최종 피드백"], [/글쇼/g, "글로벌 쇼케이스"], [/배장/g, "배움장터"], [/거프전/g, "프로젝트 전시회"],
