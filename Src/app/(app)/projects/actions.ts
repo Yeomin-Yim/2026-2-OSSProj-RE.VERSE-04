@@ -195,7 +195,7 @@ export async function moveRecord(recordId: string, projectId: string) {
   );
 }
 
-// ───────── 파일 (파일 1개 = 노트 1개). 쓰는 순서는 lib/server/projects/README.md ─────────
+// ───────── 파일 (파일 1개 = 노트 1개) ─────────
 
 /** ① 업로드 주소 받기. 화면은 uploadUrl 로 파일을 PUT 한 뒤 addFile 을 부른다 */
 export async function prepareFile(fileName: string) {

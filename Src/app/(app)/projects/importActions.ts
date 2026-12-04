@@ -1,6 +1,6 @@
 "use server";
 
-// 거캠 회고록 가져오기 서버 액션. 쓰는 순서와 데이터 형식은 lib/server/gcam-import/README.md 참고.
+// 거캠 회고록 가져오기 서버 액션.
 // 묶기 단계가 40~50초 걸린다. Vercel 함수 제한이 300초(프로젝트 기본값)라 따로 설정하지 않는다.
 
 import { after } from "next/server";

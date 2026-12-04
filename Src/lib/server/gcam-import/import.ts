@@ -1,5 +1,5 @@
 // 거캠 회고록 가져오기: 업로드 → OCR(끊겨도 이어서) → 묶기 → 확정 저장.
-// 진행 상태는 imports 표 한 행에 있다 (supabase/migrations/0006_imports.sql). 화면이 쓰는 형식은 README.md 참고.
+// 진행 상태는 imports 표 한 행에 있다 (supabase/migrations/0006_imports.sql).
 
 import { IMPORT_GONE_MESSAGE, IMPORT_RETRY_DELAYS_MS, IMPORT_STALE_MS, importFailureMessage, type ImportFailure, cleanHints, matchHints, hash, nearlySame, noteText, textSimilarity, parseSessions, placeUnsure, sourceKeys, type AskSeed, type GcamUnit } from "@/lib/core/index.ts";
 import type { Db } from "../auth";

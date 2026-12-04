@@ -9,3 +9,15 @@ next-env.d.ts
 supabase/.temp/
 .serena/
 .codex/
+# 개발 도구·에이전트 작업 파일 (원본은 zz_local/ 에 보관)
+zz_local/
+autodev/
+.claude/
+.codex/
+.cursor/
+.agents/
+CLAUDE.md
+AGENTS.md
+claude-settings.json
+Src/CLAUDE.md
+Src/AGENTS.md

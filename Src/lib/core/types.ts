@@ -1,4 +1,4 @@
-// RE:Cord 계산 로직 공통 타입. DB의 JSON 필드 모양과 같다 (supabase/README.md 참고).
+// RE:Cord 계산 로직 공통 타입. DB의 JSON 필드 모양과 같다.
 
 export type TagGroup = "topic" | "method" | "output" | "tool";
 export type Source = "rule" | "ai" | "student";
