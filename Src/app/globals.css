@@ -1,6 +1,7 @@
 /* 화면 스타일의 기준은 프로토타입에서 그대로 옮긴 styles/prototype.css 다.
    프로토타입에 없는 화면(로그인, 문장·태그 목록, 연결 목록)에 필요한 것만 아래에 더한다. */
 @import "./styles/prototype.css";
+@import "./styles/portfolio-portrait.css";
 
 /* 로그인 */
 

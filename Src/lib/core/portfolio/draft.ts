@@ -26,7 +26,22 @@ export interface AltRow { pid: string; name: string; period: string; content: st
 export interface ProfileDraft {
   slogan: string; education: string; link: string; skills: string;
   motivation: string; aspiration: string; awards: string;
+  /** 아래는 D138 유형별 칸 (profile jsonb 에 선택적으로 저장, 예전 저장본에는 없다) */
+  /** 거캠용: 학기 (예: 2026년 2학기) */
+  semester?: string;
+  /** 거캠용: 포트폴리오 제목 */
+  title?: string;
+  /** 거캠용: 성장했다고 느끼는 부분 */
+  growth?: string;
+  /** 거캠용: 기억에 남는 활동 */
+  memorable?: string;
+  /** 사회진출용: 관심 분야 · 진로 방향 */
+  field?: string;
+  /** 표지·소개·회고·역량 종합 쪽에 넣는 사진 (프로젝트 기록의 사진 자료 id, D138) */
+  photos?: PhotoPin[];
 }
+/** 문서 쪽(장)에 고정한 사진. at = cover | intro | closing (표지 / 소개 장 / 마지막 장) */
+export interface PhotoPin { id: string; pid: string; caption: string; at: "cover" | "intro" | "closing"; size: "large" | "small" }
 
 export const PROJECT_SECTIONS = ["problem", "role", "result"] as const;
 export const emptyDraft = (): ProjectDraft => ({ problem: "", role: "", result: "" });

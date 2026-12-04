@@ -34,6 +34,14 @@ export type ProjectContent = Partial<Record<SecKey, string>> & {
   _src?: Partial<Record<SecKey, Origin>>;
   /** 초안을 만들 때의 기록 지문 (place.ts basisOf). 지금 기록과 다르면 '기록이 바뀌었어요' (D107) */
   _basis?: string;
+  /** 사회진출용 대표 프로젝트 (표지·역량 표에서 먼저, D138) */
+  featured?: boolean;
+  /** 문서 이미지 캡션 (자료 id → 학생이 쓴 설명). 비면 자료 제목·날짜만 (D138) */
+  captions?: Record<string, string>;
+  /** 문서 이미지 배치 (자료 id → 크게 / 나란히). 비면 유형별 기본값 (D138) */
+  layout?: Record<string, "large" | "small">;
+  /** 문서 이미지 위치 (자료 id → 칸 key 다음 · top 첫머리 · end 마지막 · side 사이드 패널). 비면 유형별 기본 자리 (D138) */
+  place?: Record<string, string>;
 };
 export type ContentMap = Record<string, ProjectContent>;
 export const META = "_meta";
@@ -370,6 +378,12 @@ export function profileFromRecords(sources: PortfolioSource[], content: ContentM
   const used = new Set<string>();
   const aspiration = sources.flatMap((p) => pickSentences(p.records, RE.next, used, 2)).slice(0, 4).join("\n");
   return { motivation, aspiration };
+}
+
+/** 거캠용 '성장했다고 느끼는 부분' 기본값 (학생이 누를 때만): 기록의 배움·느낀 점 문장을 고치지 않고 옮긴다 (D138) */
+export function growthFromRecords(sources: PortfolioSource[], max = 4): string {
+  const used = new Set<string>();
+  return sources.flatMap((p) => pickSentences(p.records, RE.learning, used, 1)).slice(0, max).join("\n");
 }
 
 for (const d of [...SIMPLE_SECTIONS, ...DETAILED_SECTIONS]) SOFT[d.key] = d.soft;
