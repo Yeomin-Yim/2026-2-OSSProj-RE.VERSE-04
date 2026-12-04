@@ -320,6 +320,39 @@ export function ImportModal({ myProjects, onClose }: Props) {
     }
   }
 
+  /** 실패한 항목은 화면에서만 숨기지 않고 서버의 가져오기 기록·원본 PDF도 버린다. */
+  function removeFailed(item: BatchItem) {
+    if (busy || batchUploading || item.status !== "error") return;
+    const removeRow = () => {
+      changeBatch((list) => list.filter((x) => x.key !== item.key));
+      if (!batchRef.current.length) setPhase({ k: "pick" });
+    };
+    if (!item.id) return removeRow();
+    void act(() => discardImport(item.id!), () => { removeRow(); announceImport(null); });
+  }
+
+  /** 다른 파일을 고를 때도 실패 기록을 서버에 남겨 다음에 다시 나타나게 하지 않는다. */
+  async function clearFailedAndPick() {
+    if (busy || batchUploading) return;
+    setBusy(true);
+    try {
+      for (const item of batchRef.current.filter((x) => x.status === "error")) {
+        if (item.id) {
+          const r = await discardImport(item.id);
+          if (!r.ok) { toast(r.message || "실패한 항목을 지우지 못했어요."); return; }
+          announceImport(null);
+        }
+        changeBatch((list) => list.filter((x) => x.key !== item.key));
+      }
+      changeBatch(() => []);
+      setPhase({ k: "pick" });
+    } catch {
+      toast("서버와 연결이 끊겨 항목을 지우지 못했어요. 다시 시도해 주세요.");
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
+
   const close = () => {
     if (batchUploading) return toast("선택한 PDF를 올리는 중이에요. 잠시만 기다려 주세요");
     if (phase.k === "uploading") return toast("PDF를 올리는 중이에요. 잠시만 기다려 주세요");
@@ -369,10 +402,11 @@ export function ImportModal({ myProjects, onClose }: Props) {
                 {(item.status === "uploading" || item.status === "reading") && <progress value={item.stage?.pct ?? 0} max={100} aria-label={`${item.name} 진행률`} />}
               </div>
               {item.status === "saved" && item.id && <button className="btn sm" onClick={() => { setId(item.id!); void pollImport(item.id!).then((r) => { if (r.ok) show(r.import); }); }}>결과 보기</button>}
+              {item.status === "error" && <button type="button" className="btn sm" aria-label={`${item.name} 실패 항목 삭제`} disabled={busy || batchUploading} onClick={() => removeFailed(item)}>삭제</button>}
             </li>)}
           </ul>
           <div className="modal-actions">
-            {!batchUploading && batch.every((item) => item.status === "error" || (item.status === "saved" && item.seen)) && <button className="btn" onClick={() => { changeBatch(() => []); setPhase({ k: "pick" }); }}>다른 파일 고르기</button>}
+            {!batchUploading && batch.every((item) => item.status === "error" || (item.status === "saved" && item.seen)) && <button className="btn" disabled={busy} onClick={() => void clearFailedAndPick()}>{batch.some((item) => item.status === "error") ? "실패 항목 지우고 다른 파일 고르기" : "다른 파일 고르기"}</button>}
             <button className="btn primary" disabled={batchUploading} onClick={onClose}>{batchUploading ? "올리는 중…" : "닫기"}</button>
           </div>
         </div>
@@ -458,6 +492,7 @@ export function ImportModal({ myProjects, onClose }: Props) {
           <p className="imp-error" role="alert">{phase.message}</p>
           <div className="modal-actions">
             <button className="btn left" onClick={restart}>다른 파일로</button>
+            {id && <button className="btn danger" disabled={busy} onClick={() => void act(() => discardImport(id), () => { announceImport(null); restart(); toast("실패한 가져오기 기록을 삭제했어요"); })}>실패 항목 삭제</button>}
             <button className="btn" onClick={onClose}>닫기</button>
             {phase.canRetry && id && <button className="btn primary" disabled={busy} onClick={() => retry(id)}>다시 시도</button>}
           </div>
