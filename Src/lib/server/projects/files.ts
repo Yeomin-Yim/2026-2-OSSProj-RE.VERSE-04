@@ -7,9 +7,9 @@ import { extractTextItems, getDocumentProxy } from "unpdf";
 import mammoth from "mammoth";
 import type { Db } from "../auth";
 import { addExtractedVersion, createRecord } from "./records";
-import { readImages } from "./readImage";
+import { readImages, readPdfPages } from "./readImage";
 import { scannedPageJpegs } from "../gcam-import/ocr";
-import { OCR_MAX_PAGES, ocrPlan, tidyOcrText } from "../../core/projects/ocrPlan";
+import { OCR_MAX_BYTES, OCR_MAX_PAGES, ocrPlan, tidyOcrText } from "../../core/projects/ocrPlan";
 import { pageText } from "../../core/projects/pdfLines";
 import { safeLinks } from "../../core/projects/safeLinks";
 
@@ -168,12 +168,24 @@ function clean(text: string) {
 }
 
 /** 글자 층이 없는 PDF(스캔본): 쪽마다 들어 있는 이미지를 읽는다 (D049) */
-async function scannedPdf(bytes: Uint8Array, pages: number | null): Promise<{ text: string; pages: number | null; note?: string }> {
+async function scannedPdf(bytes: Uint8Array, pages: number | null): Promise<{ text: string; pages: number | null; pageTexts?: string[]; note?: string }> {
   const plain = { text: "", pages, note: "글자가 없는 파일이라 파일만 저장했어요 (스캔한 PDF 등)" };
   const plan = ocrPlan({ kind: "document", ext: "pdf", bytes: bytes.length, pages, textLength: 0 });
   if (!plan.ocr) return { ...plain, note: plan.note ?? plain.note };
   const jpegs = await scannedPageJpegs(bytes, OCR_MAX_PAGES);
-  if (!jpegs?.length) return plain;
+  if (!jpegs?.length) {
+    // 거캠 회고록과 달리 이미지·도형·글자가 섞인 포트폴리오 PDF. 기존 파일 업로드 완료 흐름은 유지한다.
+    // 큰 PDF를 base64로 API에 보내면 서버 메모리·요청 크기가 커져 우선 15MiB까지만 처리한다.
+    if (!pages || bytes.length > OCR_MAX_BYTES) return { ...plain, note: "PDF는 저장했지만 글자는 읽지 못했어요. 원본 문서를 DOCX로 올리거나 글을 노트로 추가해 주세요." };
+    const pageTexts = await readPdfPages(bytes, pages).then((rows) => rows.map(tidyOcrText)).catch((e) => {
+      console.error("복합 PDF 글자 읽기 실패:", e instanceof Error ? e.message : e);
+      return null;
+    });
+    const text = pageTexts?.filter(Boolean).join("\n\n") ?? "";
+    return text
+      ? { text, pages, pageTexts: pageTexts!, note: "PDF에서 글자를 읽어 분석에 썼어요" }
+      : { ...plain, note: "PDF는 저장했지만 글자를 읽지 못했어요. 원본 문서를 DOCX로 올리거나 글을 노트로 추가해 주세요." };
+  }
   const text = await readImages(jpegs.map((base64) => ({ mime: "image/jpeg", base64 }))).then(tidyOcrText).catch((e) => {
     console.error("스캔 PDF 글자 읽기 실패:", e instanceof Error ? e.message : e);
     return "";
