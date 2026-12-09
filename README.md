@@ -54,16 +54,44 @@ cp .env.example .env.local   # Supabase·OpenAI·커리어넷 키 입력
 2. `npm run dev`로 개발 서버를 켜고 http://localhost:3000 에 접속합니다.
 3. 테스트는 `npm test`, 배포용 빌드는 `npm run build`로 확인합니다.
 
+
 ## 프로젝트 관리 문서
 
-| 문서 | 상태 |
+프로젝트 수행 과정에서 작성한 계획서, 발표자료, 회의록 및 최종 결과물을 아래와 같이 정리했습니다. 모든 자료는 GitHub 저장소의 `Doc` 폴더에서 확인할 수 있습니다.
+
+### 📌 수행계획 및 제안발표
+
+| 문서 | 형식 |
 | --- | --- |
-| [수행계획서](./Doc/1_1_OSSProj_04_REVERSE_수행계획서.pdf) | PDF |
-| [수행계획 발표자료](./Doc/1_2_OSSProj_04_REVERSE_수행계획발표자료.pdf) | PDF |
-| [제안발표 회의록](./Doc/1_3_OSSProj_04_REVERSE_회의록.pdf) | PDF |
-| [중간보고서](./Doc/2_1_OSSProj_04_REVERSE_중간보고서.pdf) | PDF |
-| [중간발표자료](./Doc/2_2_OSSProj_04_REVERSE_중간발표자료.pdf) | PDF |
-| [중간발표 회의록](./Doc/2_3_OSSProj_04_REVERSE_회의록.pdf) | PDF |
+| [수행계획서](./Doc/1_1_OSSProj_04_REVERSE_수행계획서.pdf) | PDF |
+| [수행계획 발표자료](./Doc/1_2_OSSProj_04_REVERSE_수행계획발표자료.pdf) | PDF |
+| [제안발표 회의록](./Doc/1_3_OSSProj_04_REVERSE_회의록.pdf) | PDF |
+
+### 📌 중간보고 및 발표
+
+| 문서 | 형식 |
+| --- | --- |
+| [중간보고서](./Doc/2_1_OSSProj_04_REVERSE_중간보고서.pdf) | PDF |
+| [중간발표자료](./Doc/2_2_OSSProj_04_REVERSE_중간발표자료.pdf) | PDF |
+| [중간발표 회의록](./Doc/2_3_OSSProj_04_REVERSE_회의록.pdf) | PDF |
+
+### 📌 최종보고 및 결과물
+
+| 문서 | 형식 |
+| --- | --- |
+| [최종보고서](./Doc/3_1_OSSProj_04_REVERSE_최종보고서.pdf) | PDF |
+| [최종발표자료](./Doc/3_2_OSSProj_04_REVERSE_최종발표자료.pdf) | PDF |
+| [최종발표 기간 통합 회의록](./Doc/3_3_OSSProj_04_REVERSE_회의록.pdf) | PDF |
+| [제품 구성·배포·운영자료](./Doc/3_4_OSSProj_04_REVERSE_제품구성배포운영자료.pdf) | PDF |
+| [제품 시연 동영상](./Doc/3_5_OSSProj_04_REVERSE_시연동영상.mpeg) | MPEG |
+
+### 📌 주요 결과물 바로가기
+
+- **[RE:Cord 웹서비스 체험하기](https://record-roan.vercel.app/)**
+- **[제품 구성·배포·운영 매뉴얼](./Doc/3_4_OSSProj_04_REVERSE_제품구성배포운영자료.pdf)** — 시스템 구성, 개발 환경, 배포 절차 및 유지보수 안내
+- **[제품 시연 동영상](./Doc/3_5_OSSProj_04_REVERSE_시연동영상.mpeg)** — 주요 기능 및 사용자 이용 흐름 시연
+- **[최종발표 기간 통합 회의록](./Doc/3_3_OSSProj_04_REVERSE_회의록.pdf)** — 최종 개발·검증 과정의 회의 내용
+
 
 ## 변경 이력 및 라이선스
 
@@ -78,5 +106,7 @@ cp .env.example .env.local   # Supabase·OpenAI·커리어넷 키 입력
 **2026.12.01** — 마스코트 도우미(베타), 학생부 대체서식 작성, 회고록 여러 개 한 번에 가져오기.  
 **2026.12.03** — 회고록 묶기 정확도 평가 및 개선.  
 **2026.12.04** — 포트폴리오 거꾸로캠퍼스용·사회진출용 두 유형 제공.
+**2026.12.09** — 최종보고서·발표자료·통합 회의록·제품 운영 매뉴얼·시연 동영상 GitHub 등록 및 최종 제출.
+
 
 **라이선스** — 팀 협의 후 확정하여 안내할 예정입니다.
